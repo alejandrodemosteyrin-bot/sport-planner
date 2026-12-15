@@ -130,3 +130,7 @@ tests/
 - Route estimates (no Maps key or API error) are straight-line × 1.35 at 60 km/h and are always labelled as not verified.
 - No tide data; no spot-level crowd or sandbank knowledge — refine spot windows over time.
 - Secrets: `.env`, `secrets/`, `state/` are gitignored. `.env.example` has placeholders only.
+
+## Call Check (connection test page)
+
+`docs/` holds a standalone web page, unrelated to the planner, that measures download, upload, ping, and jitter against Cloudflare's public speed test servers and rates the connection for video calls. It is served by GitHub Pages from the `/docs` folder and can be added to a phone's home screen. The rating cutoffs are listed on the page under "How the rating works."

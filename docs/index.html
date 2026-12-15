@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Call Check</title>
+<meta name="description" content="Measures download, upload, ping, and jitter, and tells you whether the connection is good enough for work video calls.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Call Check">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f1216">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  :root {
+    --bg: #0f1216;
+    --panel: #181d24;
+    --line: #2a313b;
+    --text: #f2f4f7;
+    --muted: #98a2b3;
+    --accent: #e8ecf1;
+    --good: #1f9d55;
+    --fair: #d99a06;
+    --poor: #d64545;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  main {
+    min-height: 100%;
+    max-width: 480px;
+    margin: 0 auto;
+    padding: calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* Verdict panel */
+  .verdict {
+    flex: 1 1 auto;
+    min-height: 250px;
+    border-radius: 28px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 28px 24px;
+    transition: background-color 0.35s ease, border-color 0.35s ease;
+  }
+  .verdict[data-state="good"] { background: var(--good); border-color: var(--good); }
+  .verdict[data-state="fair"] { background: var(--fair); border-color: var(--fair); color: #1c1400; }
+  .verdict[data-state="poor"] { background: var(--poor); border-color: var(--poor); }
+
+  .mark {
+    width: 80px; height: 80px;
+    border-radius: 50%;
+    border: 4px solid currentColor;
+    display: grid;
+    place-items: center;
+    margin-bottom: 20px;
+  }
+  .mark svg { width: 40px; height: 40px; stroke: currentColor; fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  .verdict[data-state="idle"] .mark,
+  .verdict[data-state="error"] .mark { border-color: var(--line); color: var(--muted); }
+  .verdict[data-state="running"] .mark {
+    border-color: var(--line);
+    border-top-color: var(--accent);
+    animation: spin 0.9s linear infinite;
+  }
+  .verdict[data-state="running"] .mark svg { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .headline {
+    font-size: 34px;
+    line-height: 1.1;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin: 0 0 10px;
+  }
+  .reason {
+    font-size: 17px;
+    line-height: 1.35;
+    margin: 0;
+    opacity: 0.92;
+    max-width: 30ch;
+  }
+  .live {
+    font-variant-numeric: tabular-nums;
+    font-size: 56px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 0;
+    line-height: 1;
+  }
+  .live small { font-size: 18px; font-weight: 600; color: var(--muted); margin-left: 6px; letter-spacing: 0; }
+
+  /* Metrics */
+  .metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .metric {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 14px 16px;
+  }
+  .metric .label {
+    font-size: 13px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dot {
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    background: var(--line);
+    flex: none;
+  }
+  .dot[data-level="good"] { background: var(--good); }
+  .dot[data-level="fair"] { background: var(--fair); }
+  .dot[data-level="poor"] { background: var(--poor); }
+  .metric .value {
+    font-variant-numeric: tabular-nums;
+    font-size: 28px;
+    font-weight: 700;
+    margin-top: 6px;
+    letter-spacing: -0.01em;
+  }
+  .metric .value span { font-size: 14px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+  .metric .level { font-size: 13px; color: var(--muted); margin-top: 2px; min-height: 1.2em; }
+
+  button.go {
+    appearance: none;
+    border: 0;
+    border-radius: 18px;
+    background: var(--accent);
+    color: #0f1216;
+    font: inherit;
+    font-size: 19px;
+    font-weight: 700;
+    padding: 18px;
+    width: 100%;
+    cursor: pointer;
+  }
+  button.go:active { transform: scale(0.985); }
+  button.go:disabled { opacity: 0.45; cursor: default; }
+  button.go:focus-visible { outline: 3px solid #7aa7ff; outline-offset: 3px; }
+
+  details {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  summary { cursor: pointer; padding: 4px 0; }
+  details table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  details th, details td { text-align: left; padding: 4px 8px 4px 0; font-weight: 400; border-bottom: 1px solid var(--line); }
+  details th { color: var(--text); font-weight: 600; }
+  details p { margin: 8px 0; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .verdict { transition: none; }
+    .verdict[data-state="running"] .mark { animation-duration: 2.4s; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Call Check</h1>
+
+  <section class="verdict" id="verdict" data-state="idle" aria-live="polite">
+    <div class="mark" id="mark" aria-hidden="true"></div>
+    <p class="headline" id="headline">Ready</p>
+    <p class="reason" id="reason">Tap the button to check this connection for video calls.</p>
+  </section>
+
+  <button class="go" id="go" type="button">Start test</button>
+
+  <section class="metrics" aria-label="Measurements">
+    <div class="metric"><div class="label"><i class="dot" id="dot-down"></i>Download</div><div class="value" id="v-down">–</div><div class="level" id="l-down"></div></div>
+    <div class="metric"><div class="label"><i class="dot" id="dot-up"></i>Upload</div><div class="value" id="v-up">–</div><div class="level" id="l-up"></div></div>
+    <div class="metric"><div class="label"><i class="dot" id="dot-ping"></i>Ping</div><div class="value" id="v-ping">–</div><div class="level" id="l-ping"></div></div>
+    <div class="metric"><div class="label"><i class="dot" id="dot-jitter"></i>Jitter</div><div class="value" id="v-jitter">–</div><div class="level" id="l-jitter"></div></div>
+  </section>
+
+  <details>
+    <summary>How the rating works</summary>
+    <table>
+      <tr><th></th><th>Good</th><th>Borderline</th></tr>
+      <tr><td>Download</td><td>10 Mbps or more</td><td>3 Mbps or more</td></tr>
+      <tr><td>Upload</td><td>4 Mbps or more</td><td>1.5 Mbps or more</td></tr>
+      <tr><td>Ping</td><td>100 ms or less</td><td>200 ms or less</td></tr>
+      <tr><td>Jitter</td><td>30 ms or less</td><td>60 ms or less</td></tr>
+    </table>
+    <p>The overall rating is the weakest of the four. Anything below "Borderline" is rated "Not good." These cutoffs are a rule of thumb based on the published requirements of the main video call apps, not a guarantee.</p>
+    <p>The test runs against Cloudflare's public speed test servers and can use up to about 40 MB of data. A browser test is less precise than a native app.</p>
+  </details>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var HOST = "https://speed.cloudflare.com";
+  var PING_COUNT = 20;
+  var DOWN_BYTES = 25000000;   // cap on download size
+  var DOWN_MS = 6000;          // cap on download time
+  var UP_BYTES = 12000000;     // cap on upload size
+  var UP_MS = 6000;            // cap on upload time
+  var RAMP_MS = 700;           // ignore the slow start of each transfer
+
+  // Rule-of-thumb cutoffs for video calls. "higher" means bigger is better.
+  var RULES = {
+    down:   { good: 10,  fair: 3,   higher: true,  name: "Download", unit: "Mbps" },
+    up:     { good: 4,   fair: 1.5, higher: true,  name: "Upload",   unit: "Mbps" },
+    ping:   { good: 100, fair: 200, higher: false, name: "Ping",     unit: "ms" },
+    jitter: { good: 30,  fair: 60,  higher: false, name: "Jitter",   unit: "ms" }
+  };
+  var RANK = { good: 2, fair: 1, poor: 0 };
+  var LEVEL_TEXT = { good: "Good", fair: "Borderline", poor: "Not good" };
+
+  var ICONS = {
+    idle:  '<svg viewBox="0 0 48 48"><path d="M8 20c9-9 23-9 32 0"/><path d="M15 27c5-5 13-5 18 0"/><circle cx="24" cy="35" r="1.5"/></svg>',
+    good:  '<svg viewBox="0 0 48 48"><path d="M11 25l9 9 17-19"/></svg>',
+    fair:  '<svg viewBox="0 0 48 48"><path d="M24 11v17"/><circle cx="24" cy="37" r="1"/></svg>',
+    poor:  '<svg viewBox="0 0 48 48"><path d="M13 13l22 22M35 13L13 35"/></svg>',
+    error: '<svg viewBox="0 0 48 48"><path d="M24 11v17"/><circle cx="24" cy="37" r="1"/></svg>'
+  };
+
+  var el = function (id) { return document.getElementById(id); };
+  var verdict = el("verdict"), mark = el("mark"), headline = el("headline"), reason = el("reason"), go = el("go");
+
+  function now() { return performance.now(); }
+  function mbps(bytes, ms) { return (bytes * 8) / (ms / 1000) / 1e6; }
+  function fmt(n) {
+    if (!isFinite(n)) return "–";
+    if (n >= 100) return String(Math.round(n));
+    if (n >= 10) return n.toFixed(1);
+    return n.toFixed(2);
+  }
+  function fmtMs(n) { return isFinite(n) ? String(Math.round(n)) : "–"; }
+  function median(a) {
+    var s = a.slice().sort(function (x, y) { return x - y; });
+    var m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+  function levelOf(key, value) {
+    var r = RULES[key];
+    if (r.higher) return value >= r.good ? "good" : value >= r.fair ? "fair" : "poor";
+    return value <= r.good ? "good" : value <= r.fair ? "fair" : "poor";
+  }
+
+  function setState(state, head, why) {
+    verdict.dataset.state = state;
+    mark.innerHTML = ICONS[state] || "";
+    headline.className = "headline";
+    headline.textContent = head;
+    reason.textContent = why || "";
+  }
+  function setLive(label, value, unit) {
+    verdict.dataset.state = "running";
+    mark.innerHTML = "";
+    headline.className = "live";
+    headline.innerHTML = "";
+    headline.appendChild(document.createTextNode(value));
+    var s = document.createElement("small");
+    s.textContent = unit;
+    headline.appendChild(s);
+    reason.textContent = label;
+  }
+  function setMetric(key, value) {
+    var r = RULES[key];
+    var v = el("v-" + key);
+    v.textContent = r.unit === "ms" ? fmtMs(value) : fmt(value);
+    var u = document.createElement("span");
+    u.textContent = r.unit;
+    v.appendChild(u);
+    var lvl = levelOf(key, value);
+    el("dot-" + key).dataset.level = lvl;
+    el("l-" + key).textContent = LEVEL_TEXT[lvl];
+    return lvl;
+  }
+  function clearMetrics() {
+    Object.keys(RULES).forEach(function (k) {
+      el("v-" + k).textContent = "–";
+      el("l-" + k).textContent = "";
+      delete el("dot-" + k).dataset.level;
+    });
+  }
+
+  // --- Ping and jitter: time a series of empty requests ---
+  async function measurePing() {
+    var samples = [];
+    for (var i = 0; i < PING_COUNT + 1; i++) {
+      var url = HOST + "/__down?bytes=0&r=" + Math.random().toString(36).slice(2);
+      var t0 = now();
+      var res = await fetch(url, { cache: "no-store" });
+      await res.arrayBuffer();
+      var rtt = now() - t0;
+      // Prefer the browser's own request timing when it is exposed.
+      var entries = performance.getEntriesByName(url);
+      var e = entries[entries.length - 1];
+      if (e && e.requestStart > 0 && e.responseStart > e.requestStart) rtt = e.responseStart - e.requestStart;
+      if (i > 0) {              // the first request includes connection setup
+        samples.push(rtt);
+        setLive("Measuring ping", fmtMs(median(samples)), "ms");
+      }
+    }
+    var diffs = [];
+    for (var j = 1; j < samples.length; j++) diffs.push(Math.abs(samples[j] - samples[j - 1]));
+    // Median rather than mean, so one stray slow request does not sink the rating.
+    var jitter = median(diffs);
+    return { ping: median(samples), jitter: jitter };
+  }
+
+  // --- Download: stream one large file and stop at the time or size cap ---
+  async function measureDownload() {
+    var ctrl = new AbortController();
+    var res = await fetch(HOST + "/__down?bytes=" + DOWN_BYTES + "&r=" + Math.random().toString(36).slice(2),
+      { cache: "no-store", signal: ctrl.signal });
+    if (!res.ok || !res.body) throw new Error("Download request failed");
+    var reader = res.body.getReader();
+    var start = now(), total = 0, rampBytes = 0, rampAt = 0, lastPaint = 0;
+    var timer = setTimeout(function () { ctrl.abort(); }, DOWN_MS);
+    try {
+      for (;;) {
+        var chunk = await reader.read();
+        if (chunk.done) break;
+        total += chunk.value.byteLength;
+        var t = now() - start;
+        if (!rampAt && t >= RAMP_MS) { rampAt = t; rampBytes = total; }
+        if (t - lastPaint > 150) {
+          lastPaint = t;
+          var live = rampAt && t > rampAt ? mbps(total - rampBytes, t - rampAt) : mbps(total, t);
+          setLive("Measuring download", fmt(live), "Mbps");
+        }
+      }
+    } catch (err) {
+      if (err.name !== "AbortError") throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+    var elapsed = now() - start;
+    if (total === 0) throw new Error("No data received");
+    // Use the steady part of the transfer when there is enough of it.
+    if (rampAt && elapsed - rampAt > 500 && total > rampBytes) return mbps(total - rampBytes, elapsed - rampAt);
+    return mbps(total, elapsed);
+  }
+
+  // --- Upload: send one large body and stop at the time or size cap ---
+  function measureUpload() {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      var body = new Blob([new Uint8Array(UP_BYTES)], { type: "text/plain;charset=UTF-8" });
+      var start = 0, loaded = 0, lastT = 0, rampBytes = 0, rampAt = 0, lastPaint = 0, done = false;
+
+      function finish() {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (loaded === 0) { reject(new Error("No data sent")); return; }
+        if (rampAt && lastT - rampAt > 500 && loaded > rampBytes) resolve(mbps(loaded - rampBytes, lastT - rampAt));
+        else resolve(mbps(loaded, lastT));
+      }
+
+      xhr.upload.onprogress = function (ev) {
+        var t = now() - start;
+        loaded = ev.loaded; lastT = t;
+        if (!rampAt && t >= RAMP_MS) { rampAt = t; rampBytes = loaded; }
+        if (t - lastPaint > 150) {
+          lastPaint = t;
+          var live = rampAt && t > rampAt ? mbps(loaded - rampBytes, t - rampAt) : mbps(loaded, t);
+          setLive("Measuring upload", fmt(live), "Mbps");
+        }
+      };
+      xhr.onload = function () {
+        if (loaded < UP_BYTES) { loaded = UP_BYTES; lastT = now() - start; }
+        finish();
+      };
+      xhr.onabort = finish;
+      xhr.onerror = function () {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        reject(new Error("Upload request failed"));
+      };
+      xhr.open("POST", HOST + "/__up?r=" + Math.random().toString(36).slice(2));
+      var timer = setTimeout(function () { xhr.abort(); }, UP_MS);
+      start = now();
+      xhr.send(body);
+    });
+  }
+
+  function summarize(results) {
+    var worst = "good", weak = [];
+    Object.keys(RULES).forEach(function (k) {
+      var lvl = setMetric(k, results[k]);
+      if (RANK[lvl] < RANK[worst]) { worst = lvl; weak = [k]; }
+      else if (lvl === worst && lvl !== "good") weak.push(k);
+    });
+    var names = weak.map(function (k) { return RULES[k].name.toLowerCase(); });
+    var list = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
+    if (worst === "good") {
+      setState("good", "Good for calls", "Video calls should run smoothly on this connection.");
+    } else if (worst === "fair") {
+      setState("fair", "Borderline", "Calls should work, but video may get choppy. Weak point: " + list + ".");
+    } else {
+      setState("poor", "Not good for calls", "Expect frozen video or dropped audio. Problem: " + list + ".");
+    }
+  }
+
+  async function run() {
+    go.disabled = true;
+    go.textContent = "Testing…";
+    clearMetrics();
+    try {
+      if (navigator.onLine === false) throw new Error("offline");
+      setLive("Measuring ping", "–", "ms");
+      var p = await measurePing();
+      setMetric("ping", p.ping);
+      setMetric("jitter", p.jitter);
+
+      setLive("Measuring download", "–", "Mbps");
+      var down = await measureDownload();
+      setMetric("down", down);
+
+      setLive("Measuring upload", "–", "Mbps");
+      var up = await measureUpload();
+
+      summarize({ down: down, up: up, ping: p.ping, jitter: p.jitter });
+    } catch (err) {
+      setState("error", "Test failed",
+        navigator.onLine === false || err.message === "offline"
+          ? "This device is offline."
+          : "Could not reach the test server. Either there is no connection or something is blocking it.");
+    } finally {
+      go.disabled = false;
+      go.textContent = "Test again";
+    }
+  }
+
+  mark.innerHTML = ICONS.idle;
+  go.addEventListener("click", run);
+})();
+</script>
+</body>
+</html>
