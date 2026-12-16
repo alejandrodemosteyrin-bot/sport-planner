@@ -317,9 +317,9 @@ def _value(job: Job, name: str) -> Any:
 
 def _same(actual: Any, wanted: Any) -> bool:
     if isinstance(actual, date):
-        return actual.isoformat() == wanted
+        return bool(actual.isoformat() == wanted)
     if isinstance(wanted, str):
-        return actual is not None and _plain(actual) == _plain(wanted)
+        return bool(actual is not None and _plain(actual) == _plain(wanted))
     return bool(actual == wanted)
 
 
