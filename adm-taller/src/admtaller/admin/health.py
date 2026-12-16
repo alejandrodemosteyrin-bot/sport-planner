@@ -132,8 +132,12 @@ def today_summary(session: Session, now: datetime) -> dict[str, Any]:
             *failed,
             Message.error.like("transcription%") | Message.error.like("media download%"),
         ),
+        # Every other failure: the model call, applying its answer, or a missing API key.
         "failed_ai": _count(
-            session, *failed, Message.error.like("extraction%") | Message.error.like("apply%")
+            session,
+            *failed,
+            Message.error.is_(None)
+            | ~(Message.error.like("transcription%") | Message.error.like("media download%")),
         ),
         "replies_sent": _count(session, *outbound, Message.status == MessageStatus.SENT),
         "templates_sent": _count(

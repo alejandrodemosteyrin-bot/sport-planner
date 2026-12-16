@@ -12,7 +12,7 @@
     <div><dt>Replies sent</dt><dd>{{ summary.replies_sent }}</dd></div>
     <div><dt>Templates sent</dt><dd>{{ summary.templates_sent }}</dd></div>
     <div class="{{ 'bad' if summary.failed_audio }}"><dt>Voice notes not understood</dt><dd>{{ summary.failed_audio }}</dd></div>
-    <div class="{{ 'bad' if summary.failed_ai }}"><dt>AI errors</dt><dd>{{ summary.failed_ai }}</dd></div>
+    <div class="{{ 'bad' if summary.failed_ai }}"><dt>Notes not processed</dt><dd>{{ summary.failed_ai }}</dd></div>
     <div class="{{ 'bad' if summary.send_failed }}"><dt>Replies not sent</dt><dd>{{ summary.send_failed }}</dd></div>
     <div><dt>Held for paused garages</dt><dd>{{ summary.held }}</dd></div>
     <div><dt>From unknown numbers</dt><dd>{{ summary.unknown_numbers }}</dd></div>
