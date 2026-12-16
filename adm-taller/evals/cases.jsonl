@@ -1,0 +1,60 @@
+{"id": "new-01", "say": "me ha entrado un tucson de loli que hace ruido al frenar hay que mirarle los frenos lo quiere para el jueves", "expect": [{"new": "tucson", "set": {"promised_date": "2027-02-11", "owner_name": "Loli"}}]}
+{"id": "new-02", "say": "apunta un fiesta gris para cambiar bombillas y escobillas veinte minutos", "expect": [{"new": "fiesta", "set": {"estimate_minutes": 20, "color": "gris"}}]}
+{"id": "new-03", "say": "ha venido paco el del bar con su kangoo que no arranca es urgente lo necesita hoy yo creo que son dos horas", "expect": [{"new": "kangoo", "set": {"estimate_minutes": 120, "promised_date": "2027-02-08", "priority": true, "owner_name": "Paco"}}]}
+{"id": "new-04", "say": "un audi a3 negro matrícula 4521 KLM para la revisión de los noventa mil tres horas más o menos para el viernes", "expect": [{"new": "a3", "set": {"plate": "4521 KLM", "estimate_minutes": 180, "promised_date": "2027-02-12", "color": "negro"}}]}
+{"id": "new-05", "say": "nuevo, un toyota yaris de la señora carmen, le pita un testigo del motor, a ver qué es", "expect": [{"new": "yaris", "set": {"owner_name": "Carmen"}}]}
+{"id": "new-06", "say": "eh mira otro coche un megane blanco que le patina el embrague, unas cinco horas, me lo traen mañana pero apúntalo ya, lo quieren para el lunes que viene", "expect": [{"new": "megane", "set": {"estimate_minutes": 300, "promised_date": "2027-02-15"}}]}
+{"id": "new-07", "say": "entra una furgoneta vito de reformas gil para itv, neumáticos delanteros y alinear, una hora", "expect": [{"new": "vito", "set": {"estimate_minutes": 60, "owner_name": "Reformas Gil"}}]}
+{"id": "new-08", "say": "apúntame un c4 de pepe para cambio de aceite, y un qashqai gris para mirar el aire acondicionado", "expect": [{"new": "c4", "set": {"owner_name": "Pepe"}}, {"new": "qashqai", "set": {"color": "gris"}}]}
+{"id": "new-09", "say": "otro golf, este es negro, de un chaval, le falla el elevalunas, media hora", "expect": [{"new": "golf", "set": {"estimate_minutes": 30, "color": "negro"}}]}
+{"id": "new-10", "say": "me dejan un panda rojo para cambiar el tubo de escape, el escape ya está pedido y llega el miércoles", "expect": [{"new": "panda", "set": {"color": "rojo"}, "part": "escape", "part_status": "ordered", "expected_date": "2027-02-10"}]}
+{"id": "upd-01", "say": "al golf azul le quedan dos horas", "expect": [{"car": "Golf azul", "set": {"remaining_minutes": 120}}]}
+{"id": "upd-02", "say": "el ibiza al final son dos horas no cuarenta y cinco minutos, que tiene también que cambiar la correa", "expect": [{"car": "Ibiza rojo", "set": {"estimate_minutes": 120}}]}
+{"id": "upd-03", "say": "el passat de antonio calculo que serán tres horas", "expect": [{"car": "Passat de Antonio", "set": {"estimate_minutes": 180}}]}
+{"id": "upd-04", "say": "la transit la quieren para el jueves, no para el viernes", "expect": [{"car": "Transit de Frutas Leal", "set": {"promised_date": "2027-02-11"}}]}
+{"id": "upd-05", "say": "el golf gris es urgente, pásalo el primero", "expect": [{"car": "Golf gris", "set": {"priority": true}}]}
+{"id": "upd-06", "say": "le he metido hora y media al clio de marta", "expect": [{"car": "Clio de Marta", "set": {"time_spent_minutes": 90}}]}
+{"id": "upd-07", "say": "llevo hoy tres horas con el golf del embrague y todavía me quedan dos", "expect": [{"car": "Golf azul", "set": {"time_spent_minutes": 300, "remaining_minutes": 120}}]}
+{"id": "upd-08", "say": "la matrícula del ibiza es 7788 HJK", "expect": [{"car": "Ibiza rojo", "set": {"plate": "7788 HJK"}}]}
+{"id": "upd-09", "say": "el clio de marta ya no es para hoy, viene mañana a por él", "expect": [{"car": "Clio de Marta", "set": {"promised_date": "2027-02-09"}}]}
+{"id": "upd-10", "say": "he empezado con el golf gris", "expect": [{"car": "Golf gris", "set": {"status": "in_progress"}}]}
+{"id": "upd-11", "say": "el golf azul lo dejo parado, que me falta una herramienta", "expect": [{"car": "Golf azul", "set": {"status": "paused"}}]}
+{"id": "upd-12", "say": "el passat no es de antonio, es de su hermano andrés", "expect": [{"car": "Passat de Antonio", "set": {"owner_name": "Andrés"}}]}
+{"id": "upd-13", "say": "al león blanco súmale también cambiar la batería, media hora más", "expect": [{"car": "León blanco", "set": {"estimate_minutes": 150}}]}
+{"id": "upd-14", "say": "el de la matrícula 1234 BCD, que le he hecho una hora más", "expect": [{"car": "Golf azul", "set": {"time_spent_minutes": 180}}]}
+{"id": "part-01", "say": "ha llegado el kit de la distribución de la berlingo", "expect": [{"car": "Berlingo blanca", "part": "distribución", "part_status": "arrived"}]}
+{"id": "part-02", "say": "ya he pedido el alternador del león, me lo traen el miércoles", "expect": [{"car": "León blanco", "part": "alternador", "part_status": "ordered", "expected_date": "2027-02-10"}]}
+{"id": "part-03", "say": "lo de la transit se retrasa, no llega hasta el viernes", "expect": [{"car": "Transit de Frutas Leal", "part": "embrague", "part_status": "ordered", "expected_date": "2027-02-12"}]}
+{"id": "part-04", "say": "para el golf gris necesito unas pastillas delanteras, todavía no las he pedido", "expect": [{"car": "Golf gris", "part": "pastillas", "part_status": "needed"}]}
+{"id": "part-05", "say": "he pedido los amortiguadores traseros para el ibiza, llegan mañana", "expect": [{"car": "Ibiza rojo", "part": "amortiguadores", "part_status": "ordered", "expected_date": "2027-02-09"}]}
+{"id": "part-06", "say": "el alternador del león al final no hace falta, era un cable suelto", "expect": [{"car": "León blanco", "part": "alternador", "part_status": "cancelled"}]}
+{"id": "part-07", "say": "ha llegado todo lo de la transit", "expect": [{"car": "Transit de Frutas Leal", "part": "embrague", "part_status": "arrived"}]}
+{"id": "part-08", "say": "llamó el de recambios, el kit de la berlingo llega hoy por la tarde", "expect": [{"car": "Berlingo blanca", "part": "distribución", "part_status": "ordered", "expected_date": "2027-02-08"}]}
+{"id": "part-09", "say": "para el passat de antonio hay que pedir dos rótulas", "expect": [{"car": "Passat de Antonio", "part": "rótula", "part_status": "needed"}]}
+{"id": "part-10", "say": "ha llegado el kit de embrague", "expect": [{"car": "Transit de Frutas Leal", "part": "embrague", "part_status": "arrived"}]}
+{"id": "close-01", "say": "el clio de marta ya está terminado", "expect": [{"car": "Clio de Marta", "closed": "done"}]}
+{"id": "close-02", "say": "ibiza terminado y entregado, ya se lo ha llevado", "expect": [{"car": "Ibiza rojo", "closed": "delivered"}]}
+{"id": "close-03", "say": "el golf gris listo", "expect": [{"car": "Golf gris", "closed": "done"}]}
+{"id": "close-04", "say": "el dueño del león dice que no lo arregla, que se lo lleva tal cual, quítalo", "expect": [{"car": "León blanco", "closed": "cancelled"}]}
+{"id": "close-05", "say": "el de marta ya está, viene esta tarde a recogerlo", "expect": [{"car": "Clio de Marta", "closed": "done"}]}
+{"id": "close-06", "say": "la berlingo... no, perdón, el ibiza, el ibiza está terminado", "expect": [{"car": "Ibiza rojo", "closed": "done"}]}
+{"id": "close-07", "say": "terminados el golf gris y el clio", "expect": [{"car": "Golf gris", "closed": "done"}, {"car": "Clio de Marta", "closed": "done"}]}
+{"id": "ask-01", "say": "el golf ya está terminado", "expect": [{"ask": ["Golf azul", "Golf gris"]}]}
+{"id": "ask-02", "say": "el blanco ya está terminado", "expect": [{"ask": ["Berlingo blanca", "León blanco"]}]}
+{"id": "ask-03", "say": "al volkswagen le quedan tres horas", "expect": [{"ask": ["Golf azul", "Golf gris", "Passat de Antonio"]}]}
+{"id": "ask-04", "say": "terminado el seat", "expect": [{"ask": ["Ibiza rojo", "León blanco"]}]}
+{"id": "ask-05", "say": "apunta dos horas más", "expect": [{"ask": []}]}
+{"id": "ask-06", "say": "el focus ya está listo", "expect": [{"no_change": true}]}
+{"id": "multi-01", "say": "a ver, el clio de marta terminado, ha llegado el kit de la berlingo, y me ha entrado un corsa negro para itv que hay que mirarlo entero, lo quieren el viernes", "expect": [{"car": "Clio de Marta", "closed": "done"}, {"car": "Berlingo blanca", "part": "distribución", "part_status": "arrived"}, {"new": "corsa", "set": {"promised_date": "2027-02-12", "color": "negro"}}]}
+{"id": "multi-02", "say": "al golf azul le he metido dos horas y me queda una, y la transit ahora la quieren para el jueves", "expect": [{"car": "Golf azul", "set": {"time_spent_minutes": 240, "remaining_minutes": 60}}, {"car": "Transit de Frutas Leal", "set": {"promised_date": "2027-02-11"}}]}
+{"id": "multi-03", "say": "ibiza entregado. el passat de antonio son cuatro horas y lo quiere para el miércoles. y he pedido el alternador del león, llega mañana", "expect": [{"car": "Ibiza rojo", "closed": "delivered"}, {"car": "Passat de Antonio", "set": {"estimate_minutes": 240, "promised_date": "2027-02-10"}}, {"car": "León blanco", "part": "alternador", "part_status": "ordered", "expected_date": "2027-02-09"}]}
+{"id": "multi-04", "say": "terminado el golf gris, y apunta un 208 blanco para la distribución, cuatro horas, para el lunes que viene, el kit ya está pedido y llega el jueves", "expect": [{"car": "Golf gris", "closed": "done"}, {"new": "208", "set": {"estimate_minutes": 240, "promised_date": "2027-02-15"}, "part": "kit", "part_status": "ordered", "expected_date": "2027-02-11"}]}
+{"id": "multi-05", "say": "el viernes no abro que tengo médico, y el clio de marta pásalo a mañana", "expect": [{"closure": "2027-02-12"}, {"car": "Clio de Marta", "set": {"promised_date": "2027-02-09"}}]}
+{"id": "other-01", "say": "buenos días", "expect": [{"no_change": true}]}
+{"id": "other-02", "say": "pásame el plan de mañana", "expect": [{"plan": "martes 9 feb", "day": "2027-02-09"}]}
+{"id": "other-03", "say": "qué tengo para hoy", "expect": [{"plan": "lunes 8 feb", "day": "2027-02-08"}]}
+{"id": "other-04", "say": "el jueves es fiesta local aquí, no trabajo", "expect": [{"closure": "2027-02-11"}]}
+{"id": "other-05", "say": "gracias máquina", "expect": [{"no_change": true}]}
+{"id": "other-06", "say": "oye cuánto se cobra por cambiar un embrague", "expect": [{"no_change": true}]}
+{"id": "other-07", "say": "el coche de marta cómo va, que me ha llamado", "expect": [{"no_change": true}]}
+{"id": "other-08", "say": "eh... no, nada, déjalo", "expect": [{"no_change": true}]}

@@ -5,11 +5,12 @@ from __future__ import annotations
 import logging
 import signal
 import time
-from datetime import datetime
+from datetime import date, datetime
 from types import FrameType
 
 import sentry_sdk
 
+from admtaller.admin.garages import purge_cancelled
 from admtaller.config import Settings, get_settings
 from admtaller.db import get_session_factory
 from admtaller.extraction.client import ClaudeExtractor
@@ -76,6 +77,16 @@ def tick(deps: Deps, now: datetime, *, scheduled: bool = True) -> None:
             session.commit()
 
 
+def housekeeping(settings: Settings, now: datetime) -> int:
+    """Once a day: erase garages cancelled longer ago than the retention period."""
+    with get_session_factory()() as session:
+        purged = purge_cancelled(session, now, settings.cancelled_retention_days)
+        session.commit()
+    if purged:
+        log.info("cancelled garages erased", extra={"count": purged})
+    return purged
+
+
 def run_forever(settings: Settings | None = None) -> None:
     settings = settings or get_settings()
     deps = make_deps(settings)
@@ -93,12 +104,16 @@ def run_forever(settings: Settings | None = None) -> None:
     log.info("worker started", extra={"recovered": recovered, "mode": settings.whatsapp_mode})
 
     last_minute: tuple[int, int] | None = None
+    last_housekeeping: date | None = None
     while not stopping:
         now = utcnow()
         minute = (now.hour, now.minute)
         try:
             tick(deps, now, scheduled=minute != last_minute)
             last_minute = minute
+            if now.date() != last_housekeeping:
+                last_housekeeping = now.date()
+                housekeeping(settings, now)
         except Exception as exc:  # keep the loop alive: the next tick may succeed
             log.exception("worker tick failed")
             sentry_sdk.capture_exception(exc)

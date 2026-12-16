@@ -89,6 +89,32 @@ def _simulate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_evals(args: argparse.Namespace) -> int:
+    from datetime import date
+    from pathlib import Path
+
+    from admtaller.evaluation import render_report, run_evals
+    from admtaller.extraction.client import ClaudeExtractor
+
+    settings = get_settings()
+    extractor = None
+    if not args.self_check:
+        if not settings.anthropic_api_key:
+            print("ANTHROPIC_API_KEY is not set. Set it, or use --self-check.", file=sys.stderr)
+            return 2
+        extractor = ClaudeExtractor(settings)
+    report = run_evals(args.cases, extractor=extractor, limit=args.limit, settings=settings)
+    text = render_report(report, date.today())
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.output).write_text(text, encoding="utf-8")
+    print(
+        f"{len(report.results)} notes. Car match {report.car_match:.1%}, "
+        f"fields {report.field_accuracy:.1%}, inventions {report.inventions}. "
+        f"Report: {args.output}"
+    )
+    return 0 if report.meets_targets else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="admtaller", description="ADM Taller administration.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -113,6 +139,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     simulate.add_argument("--output", default="docs/simulated-week.md")
     simulate.set_defaults(func=_simulate)
+
+    evals = commands.add_parser(
+        "run-evals", help="Score the model on the synthetic notes (needs ANTHROPIC_API_KEY)."
+    )
+    evals.add_argument("--cases", default="evals", help="Folder with garage.json and cases.jsonl.")
+    evals.add_argument("--output", default="evals/results.md")
+    evals.add_argument("--limit", type=int, default=None, help="Only the first N notes.")
+    evals.add_argument(
+        "--self-check",
+        action="store_true",
+        help="Feed the expected answers back in instead of calling the model. No key needed.",
+    )
+    evals.set_defaults(func=_run_evals)
 
     args = parser.parse_args(argv)
     configure_logging(get_settings().log_level)

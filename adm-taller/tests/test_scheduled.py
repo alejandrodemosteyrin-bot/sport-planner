@@ -155,3 +155,23 @@ def test_calendar_given_to_the_model_marks_holidays_and_closures(session: Sessio
     assert "2027-02-26 viernes (cerrado: feria del pueblo)" in prompt
     assert "2027-02-27 sábado (no se trabaja)" in prompt
     assert "2027-03-01 lunes (cerrado: festivo (" in prompt
+
+
+def test_daily_housekeeping_erases_garages_cancelled_past_retention(session: Session):
+    from admtaller.admin.garages import cancel
+    from admtaller.config import Settings
+    from admtaller.worker.runner import housekeeping
+
+    old = make_garage(session, name="Taller Viejo")
+    recent = make_garage(session, name="Taller Reciente")
+    make_garage(session, name="Taller Activo")
+    cancel(session, old, None, NOW - timedelta(days=91))
+    cancel(session, recent, None, NOW - timedelta(days=30))
+    session.commit()
+
+    assert housekeeping(Settings(), NOW) == 1
+    session.expire_all()
+    assert sorted(g.name for g in session.scalars(select(Garage))) == [
+        "Taller Activo",
+        "Taller Reciente",
+    ]

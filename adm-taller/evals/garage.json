@@ -1,0 +1,14 @@
+{
+  "today": "2027-02-08",
+  "note": "Monday. All cars are invented. 'spent' and 'estimate' are minutes.",
+  "cars": [
+    {"nickname": "Golf azul", "make": "Volkswagen", "model": "Golf", "color": "azul", "plate": "1234 BCD", "work": "cambiar embrague", "estimate": 300, "spent": 120, "promised": "2027-02-10"},
+    {"nickname": "Golf gris", "make": "Volkswagen", "model": "Golf", "color": "gris", "work": "pastillas delanteras", "estimate": 60},
+    {"nickname": "Clio de Marta", "make": "Renault", "model": "Clio", "owner": "Marta", "work": "discos y pastillas delanteros", "estimate": 90, "promised": "2027-02-08"},
+    {"nickname": "Berlingo blanca", "make": "Citroën", "model": "Berlingo", "color": "blanco", "work": "cambiar la distribución", "estimate": 240, "parts": [{"description": "kit de distribución", "status": "ordered", "expected": "2027-02-09"}]},
+    {"nickname": "Ibiza rojo", "make": "SEAT", "model": "Ibiza", "color": "rojo", "work": "cambio de aceite y filtros", "estimate": 45},
+    {"nickname": "Passat de Antonio", "make": "Volkswagen", "model": "Passat", "owner": "Antonio", "work": "ruido en la suspensión, revisar"},
+    {"nickname": "León blanco", "make": "SEAT", "model": "León", "color": "blanco", "work": "cambiar alternador", "estimate": 120, "parts": [{"description": "alternador", "status": "needed"}]},
+    {"nickname": "Transit de Frutas Leal", "make": "Ford", "model": "Transit", "owner": "Frutas Leal", "work": "embrague y volante motor", "estimate": 420, "promised": "2027-02-12", "parts": [{"description": "kit de embrague", "status": "ordered", "expected": "2027-02-10"}]}
+  ]
+}
