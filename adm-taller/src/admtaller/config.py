@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-sonnet-5-5"
     anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
-    anthropic_max_tokens: int = 8000
+    anthropic_max_tokens: int = 12000
     # Server-side refusal fallback (beta). "default" lets the API route a declined
     # request to a fallback model; "off" sends the plain request.
     anthropic_fallbacks: Literal["default", "off"] = "default"

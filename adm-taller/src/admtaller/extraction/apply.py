@@ -54,6 +54,7 @@ class ApplyResult:
     question: str | None = None
     plan_requested: bool = False
     plan_day: date | None = None
+    review_requested: bool = False
     undone_count: int | None = None  # set when "deshacer" was requested
     reply_text: str | None = None
     rejected: list[str] = field(default_factory=list)
@@ -95,9 +96,7 @@ class _Recorder:
 
     def _add(self, **kw: Any) -> None:
         self.session.add(
-            JobEvent(
-                garage_id=self.garage_id, message_id=self.message_id, source=self.source, **kw
-            )
+            JobEvent(garage_id=self.garage_id, message_id=self.message_id, source=self.source, **kw)
         )
 
     def created(self, entity_type: str, entity_id: int, job_id: int | None, snapshot: Any) -> None:
@@ -266,9 +265,11 @@ def _find_part(job: Job, parsed: ParsedAction) -> Part | None:
 def _apply_part_fields(
     rec: _Recorder, part: Part, job: Job, values: dict[str, Any], now: datetime
 ) -> dict[str, Any]:
-    if "part_status" in values and rec.set(part, "part", "status", values["part_status"], job.id):
-        if values["part_status"] == PartStatus.ARRIVED:
-            rec.set(part, "part", "arrived_at", now, job.id)
+    changed = "part_status" in values and rec.set(
+        part, "part", "status", values["part_status"], job.id
+    )
+    if changed and values["part_status"] == PartStatus.ARRIVED:
+        rec.set(part, "part", "arrived_at", now, job.id)
     if "expected_date" in values:
         rec.set(part, "part", "expected_date", values["expected_date"], job.id)
     if "supplier_note" in values:
@@ -341,13 +342,21 @@ def apply_actions(
             result.plan_requested = True
             result.plan_day = v.get("day")
             continue
+        if kind == "request_review":
+            result.review_requested = True
+            continue
         if kind == "reply":
             result.reply_text = result.reply_text or parsed.text
             continue
         if kind == "ask_clarification":
             clarifications.append(
                 _hold(
-                    session, garage, message_id, parsed, parsed.text, now,
+                    session,
+                    garage,
+                    message_id,
+                    parsed,
+                    parsed.text,
+                    now,
                     fallback_to_all_open=False,
                 )
             )
@@ -363,11 +372,8 @@ def apply_actions(
                 result.held += 1
                 continue
             last_created = _create_job(session, rec, garage, v, now)
-            details = {
-                k: v[k]
-                for k in ("work_needed", "description", "estimate_minutes", "promised_date", "plate")
-                if k in v
-            }
+            shown = ("work_needed", "description", "estimate_minutes", "promised_date", "plate")
+            details: dict[str, Any] = {k: v[k] for k in shown if k in v}
             if v.get("priority"):
                 details["priority_override"] = True
             if v.get("status") in (JobStatus.IN_PROGRESS, JobStatus.PAUSED):
@@ -481,6 +487,7 @@ def apply_actions(
     if clarifications:
         first = clarifications[0]
         first.status = "asked"
+        first.ask_count = 1
         first.asked_at = now
         result.question = render_question(
             first.question, [(o["n"], o["label"]) for o in first.options]
@@ -548,9 +555,7 @@ def _apply_closure(
         result.changes.append(Change("closure_removed", "", {"day": day}))
 
 
-def undo_last_batch(
-    session: Session, garage_id: int, exclude_message_id: int | None = None
-) -> int:
+def undo_last_batch(session: Session, garage_id: int, exclude_message_id: int | None = None) -> int:
     """Revert every change made from the most recent message that changed something.
 
     Returns the number of changes reverted (0 when there is nothing to undo).
@@ -594,6 +599,7 @@ def undo_last_batch(
             entity = session.get(model, event.entity_id)
             if entity is not None and getattr(entity, "garage_id", garage_id) == garage_id:
                 if event.action == "create":
+                    session.refresh(entity)  # children may already be gone
                     session.delete(entity)
                 elif event.action == "update" and event.field:
                     setattr(entity, event.field, _from_json(event.field, event.old_value))

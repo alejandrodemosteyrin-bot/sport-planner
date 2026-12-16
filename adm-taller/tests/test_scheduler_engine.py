@@ -214,7 +214,10 @@ def test_job_longer_than_a_day_spans_days():
     jobs = [JobInput(1, 900), JobInput(2, 60, promised_date=MONDAY)]
     plan = build_plan(jobs, cals())
     # The short dated job goes first; the long one uses the rest of the day and carries on.
-    assert [(s.job_id, s.minutes, s.finishes) for s in plan.slots] == [(2, 60, True), (1, 345, False)]
+    assert [(s.job_id, s.minutes, s.finishes) for s in plan.slots] == [
+        (2, 60, True),
+        (1, 345, False),
+    ]
     # Monday 345 + Tuesday 405 + Wednesday 150.
     assert plan.finish_dates[1] == date(2027, 2, 10)
 

@@ -17,26 +17,54 @@ EARLY = datetime(2027, 2, 8, 6, 30, tzinfo=UTC)  # 07:30 in Madrid, before openi
 def test_morning_plan_reads_like_the_spec_example(session: Session):
     garage = make_garage(session)
     make_job(
-        session, garage, "Golf azul", work_needed="cambiar pastillas y discos",
-        estimate_minutes=150, promised_date=TODAY, status="in_progress", started=True,
+        session,
+        garage,
+        "Golf azul",
+        work_needed="cambiar pastillas y discos",
+        estimate_minutes=150,
+        promised_date=TODAY,
+        status="in_progress",
+        started=True,
     )
-    make_job(session, garage, "Seat León", work_needed="revisión 60.000 km",
-             estimate_minutes=150, promised_date=date(2027, 2, 10))
     make_job(
-        session, garage, "Ford Focus", work_needed="embrague", estimate_minutes=300,
+        session,
+        garage,
+        "Seat León",
+        work_needed="revisión 60.000 km",
+        estimate_minutes=150,
+        promised_date=date(2027, 2, 10),
+    )
+    make_job(
+        session,
+        garage,
+        "Ford Focus",
+        work_needed="embrague",
+        estimate_minutes=300,
         status="waiting_parts",
-        parts=[{"description": "kit de embrague", "status": "ordered",
-                "expected_date": date(2027, 2, 11)}],
+        parts=[
+            {
+                "description": "kit de embrague",
+                "status": "ordered",
+                "expected_date": date(2027, 2, 11),
+            }
+        ],
     )
     make_job(
-        session, garage, "Ibiza rojo", work_needed="culata", estimate_minutes=900,
+        session,
+        garage,
+        "Ibiza rojo",
+        work_needed="culata",
+        estimate_minutes=900,
         promised_date=date(2027, 2, 9),
     )
     make_job(session, garage, "Clio blanco", work_needed="ruido motor")
     make_job(
-        session, garage, "Passat gris", estimate_minutes=60, status="waiting_parts",
-        parts=[{"description": "pastillas traseras", "status": "ordered",
-                "expected_date": TODAY}],
+        session,
+        garage,
+        "Passat gris",
+        estimate_minutes=60,
+        status="waiting_parts",
+        parts=[{"description": "pastillas traseras", "status": "ordered", "expected_date": TODAY}],
     )
     view, result = build_plan_view(session, garage, EARLY)
     text = "\n\n".join(render_plan(view))
@@ -44,7 +72,9 @@ def test_morning_plan_reads_like_the_spec_example(session: Session):
     assert text.startswith("*Plan lunes 8 feb* · 8:00–18:00")
     assert "*Confirma piezas*\n1. Pastillas traseras (Passat gris): ¿ha llegado?" in text
     assert "1. 8:00–10:30 · Golf azul · cambiar pastillas y discos (entrega hoy)" in text
-    assert "*Esperando piezas*" in text and "• Ford Focus · kit de embrague · llega el jueves" in text
+    assert (
+        "*Esperando piezas*" in text and "• Ford Focus · kit de embrague · llega el jueves" in text
+    )
     assert "• Passat gris · pastillas traseras · llega hoy" in text
     assert "*En riesgo*\n• Ibiza rojo · prometido mañana, faltan 15 h de trabajo" in text
     assert "*Falta tiempo estimado*\n• Clio blanco · ruido motor: ¿cuánto tiempo necesitas?" in text
@@ -66,7 +96,9 @@ def test_after_hours_plan_is_for_the_next_working_day(session: Session):
     view, result = build_plan_view(session, garage, evening)
     assert view.day == date(2027, 2, 9) and result.slots[0].start.hour == 8
     text = render_plan(view)[0]
-    assert text.startswith("Por hoy ya no quedan horas de trabajo. Te paso el plan del martes 9 feb.")
+    assert text.startswith(
+        "Por hoy ya no quedan horas de trabajo. Te paso el plan del martes 9 feb."
+    )
 
 
 def test_weekend_holiday_and_closure_roll_forward(session: Session):
@@ -105,12 +137,19 @@ def test_long_plan_moves_blocked_cars_to_a_second_message(session: Session):
     garage = make_garage(session)
     for n in range(14):
         make_job(
-            session, garage, f"Coche número {n} con un nombre bastante largo",
-            estimate_minutes=30, work_needed="trabajo con una descripción larga " * 2,
+            session,
+            garage,
+            f"Coche número {n} con un nombre bastante largo",
+            estimate_minutes=30,
+            work_needed="trabajo con una descripción larga " * 2,
         )
     for n in range(6):
         make_job(
-            session, garage, f"Bloqueado {n}", estimate_minutes=30, status="waiting_parts",
+            session,
+            garage,
+            f"Bloqueado {n}",
+            estimate_minutes=30,
+            status="waiting_parts",
             parts=[{"description": "pieza con nombre largo", "status": "ordered"}],
         )
     view, _ = build_plan_view(session, garage, EARLY)
@@ -121,17 +160,23 @@ def test_long_plan_moves_blocked_cars_to_a_second_message(session: Session):
 
 def test_weights_come_from_the_settings_table(session: Session):
     garage = make_garage(session)
-    a = make_job(session, garage, "En marcha", estimate_minutes=60, started=True,
-                 status="in_progress")
+    a = make_job(
+        session, garage, "En marcha", estimate_minutes=60, started=True, status="in_progress"
+    )
     b = make_job(
-        session, garage, "Con pieza recién llegada", estimate_minutes=60,
-        parts=[{"description": "filtro", "status": "arrived",
-                "arrived_at": EARLY - timedelta(hours=3)}],
+        session,
+        garage,
+        "Con pieza recién llegada",
+        estimate_minutes=60,
+        parts=[
+            {"description": "filtro", "status": "arrived", "arrived_at": EARLY - timedelta(hours=3)}
+        ],
     )
     _, result = build_plan_view(session, garage, EARLY)
     assert [s.job_id for s in result.slots] == [a.id, b.id]
-    session.add(Setting(key="scheduler_weights",
-                        value={"in_progress_bonus": 1, "parts_arrived_bonus": 80}))
+    session.add(
+        Setting(key="scheduler_weights", value={"in_progress_bonus": 1, "parts_arrived_bonus": 80})
+    )
     session.flush()
     _, result = build_plan_view(session, garage, EARLY)
     assert [s.job_id for s in result.slots] == [b.id, a.id]
@@ -145,19 +190,31 @@ def test_end_of_day_check_lists_planned_cars_with_no_news(session: Session):
     _, result = build_plan_view(session, garage, EARLY)
     record_plan(session, garage, result, "morning", EARLY)
     session.add(
-        JobEvent(garage_id=garage.id, job_id=golf.id, entity_type="job", entity_id=golf.id,
-                 action="update", field="status", created_at=NOW)
+        JobEvent(
+            garage_id=garage.id,
+            job_id=golf.id,
+            entity_type="job",
+            entity_id=golf.id,
+            action="update",
+            field="status",
+            created_at=NOW,
+        )
     )
     session.add(
-        Clarification(garage_id=garage.id, question="¿De qué coche era?",
-                      held_summary="pastillas pedidas",
-                      options=[{"n": 1, "job_id": leon.id, "label": "Seat León"}])
+        Clarification(
+            garage_id=garage.id,
+            question="¿De qué coche era?",
+            held_summary="pastillas pedidas",
+            options=[{"n": 1, "job_id": leon.id, "label": "Seat León"}],
+        )
     )
     session.flush()
     closing = datetime(2027, 2, 8, 17, 0, tzinfo=UTC)
     text = render_eod_check(build_eod_view(session, garage, closing))
     assert text is not None
-    assert "*¿Cómo quedaron?*\n• Seat León" in text and "• Golf azul" not in text.split("*¿Cuánto")[0]
+    assert (
+        "*¿Cómo quedaron?*\n• Seat León" in text and "• Golf azul" not in text.split("*¿Cuánto")[0]
+    )
     assert "«pastillas pedidas»: ¿De qué coche era? (Seat León)" in text
     assert "*¿Cuánto tiempo necesitan?*\n• Clio blanco" in text
     assert "*Sin matrícula*" in text
@@ -165,7 +222,13 @@ def test_end_of_day_check_lists_planned_cars_with_no_news(session: Session):
 
 def test_end_of_day_check_is_skipped_when_nothing_to_ask(session: Session):
     garage = make_garage(session)
-    make_job(session, garage, "Golf azul", estimate_minutes=60, plate="1234 BCD",
-             created_at=NOW - timedelta(days=3))
+    make_job(
+        session,
+        garage,
+        "Golf azul",
+        estimate_minutes=60,
+        plate="1234 BCD",
+        created_at=NOW - timedelta(days=3),
+    )
     closing = datetime(2027, 2, 8, 17, 0, tzinfo=UTC)
     assert render_eod_check(build_eod_view(session, garage, closing)) is None

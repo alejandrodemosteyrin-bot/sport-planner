@@ -246,10 +246,7 @@ def build_plan(
                 # A job may run over into another day if it is marked splittable, is
                 # already under way, or is simply longer than any full day.
                 may_spill = (
-                    job.splittable
-                    or job.in_progress
-                    or job.job_id == running
-                    or need > full_day
+                    job.splittable or job.in_progress or job.job_id == running or need > full_day
                 )
                 if not may_spill or free < MIN_CHUNK_MINUTES:
                     continue  # does not fit today: a smaller job fills the gap
@@ -274,9 +271,7 @@ def build_plan(
             (j for j in jobs if not j.blocked and not j.remaining_minutes), key=order_key
         )
     )
-    deferred = tuple(
-        j.job_id for j in simulated if not j.blocked and j.job_id not in placed_today
-    )
+    deferred = tuple(j.job_id for j in simulated if not j.blocked and j.job_id not in placed_today)
 
     risks: list[Risk] = []
     for job in jobs:

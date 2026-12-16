@@ -26,6 +26,7 @@ ActionType = Literal[
     "set_closure",
     "ask_clarification",
     "request_plan",
+    "request_review",
     "undo_last",
     "reply",
 ]
@@ -111,9 +112,7 @@ PART_FIELDS = ("part_description", "part_status", "expected_date", "supplier_not
 
 _HELD = ("held_summary",)  # allowed on any car action: used only if the action is held
 ALLOWED_FIELDS: dict[str, tuple[str, ...]] = {
-    "create_job": VEHICLE_FIELDS
-    + tuple(f for f in JOB_FIELDS if f != "remaining_minutes")
-    + _HELD,
+    "create_job": VEHICLE_FIELDS + tuple(f for f in JOB_FIELDS if f != "remaining_minutes") + _HELD,
     "update_job": VEHICLE_FIELDS + JOB_FIELDS + _HELD,
     "add_part": PART_FIELDS + _HELD,
     "update_part": PART_FIELDS + _HELD,
@@ -122,6 +121,7 @@ ALLOWED_FIELDS: dict[str, tuple[str, ...]] = {
     "set_closure": ("day", "reason", "closed"),
     "ask_clarification": ("held_summary",),
     "request_plan": ("day",),
+    "request_review": (),
     "undo_last": (),
     "reply": (),
 }

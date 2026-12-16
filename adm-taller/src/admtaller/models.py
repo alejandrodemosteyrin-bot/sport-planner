@@ -135,6 +135,10 @@ class Garage(Base):
     work_end: Mapped[time] = mapped_column(Time, default=time(18, 0))
     lunch_start: Mapped[time | None] = mapped_column(Time, default=time(13, 0))
     lunch_end: Mapped[time | None] = mapped_column(Time, default=time(15, 0))
+    # The mechanic asks for the plan and the end-of-day check. Each can also be sent
+    # automatically (plan at `morning_send_time`, check at closing time) when switched on.
+    auto_morning_plan: Mapped[bool] = mapped_column(Boolean, default=False)
+    auto_eod_check: Mapped[bool] = mapped_column(Boolean, default=False)
     morning_send_time: Mapped[time] = mapped_column(Time, default=time(7, 30))
     buffer_pct: Mapped[int] = mapped_column(Integer, default=15)
 
@@ -247,9 +251,7 @@ class Message(Base):
     garage_id: Mapped[int | None] = mapped_column(
         ForeignKey("garages.id", ondelete="CASCADE"), index=True
     )
-    mechanic_id: Mapped[int | None] = mapped_column(
-        ForeignKey("mechanics.id", ondelete="SET NULL")
-    )
+    mechanic_id: Mapped[int | None] = mapped_column(ForeignKey("mechanics.id", ondelete="SET NULL"))
     direction: Mapped[str] = mapped_column(String(3))
     wa_message_id: Mapped[str | None] = mapped_column(String(200), unique=True)
     from_number: Mapped[str | None] = mapped_column(String(20))
@@ -308,7 +310,9 @@ class Clarification(Base):
     options: Mapped[list[Any]] = mapped_column(default=list)
     # Plain-language summary of the update being held (shown back to the model).
     held_summary: Mapped[str | None] = mapped_column(Text)
-    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending|asked|resolved
+    # pending (not shown yet) | asked | resolved | expired (asked twice, never answered)
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    ask_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     asked_at: Mapped[datetime | None] = mapped_column()
     resolved_at: Mapped[datetime | None] = mapped_column()

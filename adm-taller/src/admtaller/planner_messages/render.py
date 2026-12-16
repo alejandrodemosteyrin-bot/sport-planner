@@ -167,9 +167,9 @@ def _risk_lines(view: PlanView) -> list[str]:
     return out
 
 
-def render_plan(view: PlanView, max_chars: int = 1500) -> list[str]:
+def render_plan(view: PlanView, max_chars: int = 1500, lead: str | None = None) -> list[str]:
     """One or two WhatsApp messages with the plan for `view.day`."""
-    sections: list[str] = []
+    sections: list[str] = [lead] if lead else []
     intro: list[str] = []
     if view.closed_today_reason:
         intro.append(f"Hoy el taller está cerrado ({view.closed_today_reason}).")
@@ -322,8 +322,13 @@ def render_confirmation(
     question: str | None = None,
     reply: str | None = None,
     rejected: int = 0,
+    missing_estimates: Sequence[str] = (),
 ) -> str | None:
-    """The reply after processing a message. None when there is nothing to say."""
+    """The reply after processing a message. None when there is nothing to say.
+
+    At most one question goes out per reply: a clarifying question takes the place of
+    the request for missing time estimates, which the plan and the review will repeat.
+    """
     blocks: list[str] = []
     if changes:
         lines = [render_change(c, today) for c in changes]
@@ -336,6 +341,9 @@ def render_confirmation(
         )
     if question:
         blocks.append(question)
+    elif missing_estimates:
+        names = ", ".join(missing_estimates)
+        blocks.append(f"Me falta el tiempo de: {names}. ¿Cuánto calculas?")
     if changes and not question:
         blocks.append(UNDO_HINT)
     return "\n\n".join(blocks) if blocks else None
@@ -391,6 +399,10 @@ MSG_PAUSED = (
     "El servicio de ADM Taller está en pausa para este taller. "
     "Tus mensajes quedan guardados. Habla con ADM para reactivarlo."
 )
+MSG_COULD_NOT_PROCESS = "No he podido apuntar ese mensaje. ¿Me lo repites de otra forma?"
+MSG_AUDIO_NOT_AVAILABLE = "Todavía no puedo escuchar audios. Escríbemelo, por favor."
+MSG_REVIEW_NOTHING = "Todo al día: no me falta nada por saber de los coches de hoy."
+PLAN_CHANGED_LEAD = "Con esto cambia el plan:"
 MSG_UNSUPPORTED = "Solo entiendo audios y mensajes de texto. ¿Me lo cuentas con un audio?"
 MSG_IMAGE_STORED = "Foto guardada. Cuéntame en un audio de qué coche es y qué hay que hacer."
 MSG_NOTHING_UNDERSTOOD = (

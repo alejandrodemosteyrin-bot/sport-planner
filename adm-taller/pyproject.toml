@@ -24,7 +24,7 @@ dependencies = [
     "segno>=1.6",
     "holidays>=0.60",
     "tzdata>=2024.1",
-    "sentry-sdk>=2.10",
+    "sentry-sdk>=3.0",
 ]
 
 [project.optional-dependencies]
