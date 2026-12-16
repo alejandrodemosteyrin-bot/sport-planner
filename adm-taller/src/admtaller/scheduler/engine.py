@@ -4,8 +4,9 @@ Steps (see the plan document, "Scheduling engine"):
 
 1. Filter: closed jobs are not passed in. Jobs waiting on parts are listed separately and
    never given a time block today. Jobs without a time estimate are listed, not scheduled.
-2. Score every job (promised-date urgency, in-progress bonus, parts-just-arrived bonus,
-   manual priority, age).
+2. Score every job (how close the promised date is, in-progress bonus, parts-just-arrived
+   bonus, manual priority, age). Earliest promised date first keeps the worst delay small
+   when there is more work than hours.
 3. Pack jobs into the free blocks of each day in score order.
 4. Keep a share of each day unplanned (the buffer).
 5. Flag any job whose promised date cannot be met.
@@ -31,16 +32,22 @@ RISK_NOT_ENOUGH_HOURS = "not_enough_hours"
 
 @dataclass(frozen=True)
 class Weights:
-    """Scoring weights. Stored in the `settings` table so they can be tuned without a deploy."""
+    """Scoring weights. Stored in the `settings` table so they can be tuned without a deploy.
 
-    urgency: float = 100.0
+    Promised dates drive the order (earliest promised first, the rule that keeps the worst
+    delay as small as possible). One working day closer is worth `urgency / horizon_days`
+    points (20 by default), so the bonuses below reorder cars promised for the same day,
+    and only both bonuses together outweigh a one-day difference.
+    """
+
+    urgency: float = 100.0  # a car promised for the day being planned
+    horizon_days: int = 5  # promised dates this many working days away add no urgency
     dated_base: float = 15.0  # any promised date outranks no promised date
-    age_max: float = 10.0  # jobs without a date are ordered by age, capped here
+    age_max: float = 10.0  # cars without a date are ordered by age, capped here
     age_cap_days: int = 30
-    in_progress_bonus: float = 30.0
-    parts_arrived_bonus: float = 20.0
+    in_progress_bonus: float = 15.0  # finish cars that are already stripped down
+    parts_arrived_bonus: float = 10.0
     priority_bonus: float = 10_000.0  # the mechanic's manual priority overrides the score
-    horizon_days: int = 5  # slack beyond this many working days adds no urgency
 
 
 @dataclass(frozen=True)
@@ -140,21 +147,20 @@ class _DayCursor:
         return start, end, segments_used > 1
 
 
-def _capacity_between(
-    calendars: Sequence[DayCalendar], caps: Sequence[int], first: date, last: date
-) -> int:
-    return sum(cap for cal, cap in zip(calendars, caps, strict=True) if first <= cal.day <= last)
+def _working_days_until(calendars: Sequence[DayCalendar], caps: Sequence[int], due: date) -> int:
+    """Working days after the planned day, up to and including `due` (0 = due that day)."""
+    return sum(
+        1 for cal, cap in zip(calendars[1:], caps[1:], strict=True) if cap > 0 and cal.day <= due
+    )
 
 
 def score_job(
     job: JobInput,
     today: date,
-    available_from: date,
     calendars: Sequence[DayCalendar],
     caps: Sequence[int],
     weights: Weights,
 ) -> float:
-    typical_day = max(caps, default=0) or 480
     score = 0.0
     if job.priority:
         score += weights.priority_bonus
@@ -164,14 +170,8 @@ def score_job(
             days_late = (today - job.promised_date).days
             score += weights.urgency * 2 + min(days_late, 30)
         else:
-            remaining = job.remaining_minutes or 0
-            capacity = _capacity_between(calendars, caps, available_from, job.promised_date)
-            slack = capacity - remaining
-            if slack <= 0:
-                score += weights.urgency * (1 + min(1.0, -slack / typical_day))
-            else:
-                horizon = weights.horizon_days * typical_day
-                score += weights.urgency * max(0.0, 1 - slack / horizon)
+            days_away = _working_days_until(calendars, caps, job.promised_date)
+            score += weights.urgency * max(0.0, 1 - days_away / max(1, weights.horizon_days))
     else:
         age_days = max(0, (today - job.created_on).days) if job.created_on != date.min else 0
         score += weights.age_max * min(age_days, weights.age_cap_days) / weights.age_cap_days
@@ -213,10 +213,7 @@ def build_plan(
         else:
             available_from[job.job_id] = today
 
-    scores = {
-        job.job_id: score_job(job, today, available_from[job.job_id], calendars, caps, weights)
-        for job in jobs
-    }
+    scores = {job.job_id: score_job(job, today, calendars, caps, weights) for job in jobs}
 
     def order_key(job: JobInput) -> tuple[float, date, date, int]:
         return (-scores[job.job_id], job.promised_date or date.max, job.created_on, job.job_id)
@@ -246,11 +243,13 @@ def build_plan(
             if need <= free:
                 take = need
             else:
+                # A job may run over into another day if it is marked splittable, is
+                # already under way, or is simply longer than any full day.
                 may_spill = (
                     job.splittable
                     or job.in_progress
                     or job.job_id == running
-                    or (need > full_day and cursor.untouched)
+                    or need > full_day
                 )
                 if not may_spill or free < MIN_CHUNK_MINUTES:
                     continue  # does not fit today: a smaller job fills the gap

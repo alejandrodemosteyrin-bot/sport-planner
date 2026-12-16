@@ -150,11 +150,10 @@ def _get_job(session: Session, garage_id: int, job_id: int | None) -> Job | None
     ).one_or_none()
 
 
-def _summarize(parsed: ParsedAction) -> str:
-    if "held_summary" in parsed.values:
-        return str(parsed.values["held_summary"])
-    bits = [f"{k}: {_jsonable(v)}" for k, v in parsed.values.items()]
-    return f"{parsed.type} ({', '.join(bits)})" if bits else parsed.type
+def _summarize(parsed: ParsedAction) -> str | None:
+    """The model's own short Spanish summary of a held update, if it gave one."""
+    summary = parsed.values.get("held_summary")
+    return str(summary) if summary else None
 
 
 def _hold(

@@ -210,13 +210,23 @@ def test_not_enough_hours_is_flagged_with_simulated_finish():
     assert flagged[2].finish_date == date(2027, 2, 9)
 
 
-def test_job_longer_than_a_day_spans_days_from_a_fresh_morning():
+def test_job_longer_than_a_day_spans_days():
     jobs = [JobInput(1, 900), JobInput(2, 60, promised_date=MONDAY)]
     plan = build_plan(jobs, cals())
-    # The short dated job goes first; the long one waits for an untouched day...
-    assert [s.job_id for s in plan.slots] == [2]
-    # ...then runs Tuesday (405), Wednesday (405) and finishes Thursday (90).
-    assert plan.finish_dates[1] == date(2027, 2, 11)
+    # The short dated job goes first; the long one uses the rest of the day and carries on.
+    assert [(s.job_id, s.minutes, s.finishes) for s in plan.slots] == [(2, 60, True), (1, 345, False)]
+    # Monday 345 + Tuesday 405 + Wednesday 150.
+    assert plan.finish_dates[1] == date(2027, 2, 10)
+
+
+def test_feasible_job_due_today_is_not_pushed_out_by_a_hopeless_one():
+    jobs = [
+        JobInput(1, 150, promised_date=MONDAY),
+        JobInput(2, 900, promised_date=date(2027, 2, 9)),  # cannot make tomorrow anyway
+    ]
+    plan = build_plan(jobs, cals())
+    assert plan.slots[0].job_id == 1 and plan.slots[0].finishes
+    assert [(r.job_id, r.reason) for r in plan.at_risk] == [(2, RISK_NOT_ENOUGH_HOURS)]
 
 
 def test_long_job_alone_starts_today_and_continues():

@@ -109,13 +109,16 @@ JOB_FIELDS = (
 )
 PART_FIELDS = ("part_description", "part_status", "expected_date", "supplier_note")
 
+_HELD = ("held_summary",)  # allowed on any car action: used only if the action is held
 ALLOWED_FIELDS: dict[str, tuple[str, ...]] = {
-    "create_job": VEHICLE_FIELDS + tuple(f for f in JOB_FIELDS if f != "remaining_minutes"),
-    "update_job": VEHICLE_FIELDS + JOB_FIELDS,
-    "add_part": PART_FIELDS,
-    "update_part": PART_FIELDS,
-    "log_time": ("minutes", "remaining_minutes"),
-    "close_job": ("outcome",),
+    "create_job": VEHICLE_FIELDS
+    + tuple(f for f in JOB_FIELDS if f != "remaining_minutes")
+    + _HELD,
+    "update_job": VEHICLE_FIELDS + JOB_FIELDS + _HELD,
+    "add_part": PART_FIELDS + _HELD,
+    "update_part": PART_FIELDS + _HELD,
+    "log_time": ("minutes", "remaining_minutes") + _HELD,
+    "close_job": ("outcome",) + _HELD,
     "set_closure": ("day", "reason", "closed"),
     "ask_clarification": ("held_summary",),
     "request_plan": ("day",),
@@ -261,7 +264,7 @@ def parse_action(action: Action, today: date) -> ParsedAction:
     part_id = action.part_id if action.part_id > 0 else None
     text = action.text.strip()
 
-    if kind in ("update_job", "update_part") and not values:
+    if kind in ("update_job", "update_part") and not (set(values) - set(_HELD)):
         raise ActionError(f"{kind}: nothing to change")
     if kind == "update_part" and part_id is None and "part_description" not in values:
         raise ActionError("update_part: needs part_id or part_description")
