@@ -367,6 +367,8 @@ class AdminUser(Base):
     password_hash: Mapped[str] = mapped_column(String(300))
     totp_secret: Mapped[str] = mapped_column(String(64))
     totp_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Time step of the last accepted code, so a code cannot be used twice.
+    last_totp_step: Mapped[int | None] = mapped_column(Integer)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column()
     created_at: Mapped[datetime] = mapped_column(default=utcnow)

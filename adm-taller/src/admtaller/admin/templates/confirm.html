@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% set titles = {'deactivate': 'Deactivate', 'reactivate': 'Reactivate', 'cancel': 'Cancel', 'delete': 'Delete'} %}
+{% block title %}{{ titles[action] }} {{ garage.name }}{% endblock %}
+{% block main_class %}narrow{% endblock %}
+{% block content %}
+<p class="crumb"><a href="/admin/garages/{{ garage.id }}">Back to {{ garage.name }}</a></p>
+<h1>{{ titles[action] }} {{ garage.name }}?</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/admin/garages/{{ garage.id }}/{{ action }}" class="stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% if action == 'deactivate' %}
+  <ul class="effects">
+    <li>The mechanic gets one WhatsApp message saying the service is paused.</li>
+    <li>No plans or reviews go out, and nothing is spent on transcription or AI.</li>
+    <li>Their messages are stored, and they get at most one "service paused" reply a day.</li>
+    <li>All data is kept. You can reactivate at any time.</li>
+  </ul>
+  <label>Reason, for your own records
+    <input type="text" name="reason" maxlength="300" placeholder="For example: payment 12 days overdue">
+  </label>
+  <div class="actions"><button type="submit" class="danger">Deactivate garage</button> <a class="button quiet" href="/admin/garages/{{ garage.id }}">Keep it active</a></div>
+  {% elif action == 'reactivate' %}
+  <ul class="effects">
+    <li>Service resumes right away and the mechanic is told on WhatsApp.</li>
+    <li>{{ held }} {{ 'message was' if held == 1 else 'messages were' }} received while the garage was paused.</li>
+  </ul>
+  {% if held %}
+  <label class="check"><input type="checkbox" name="process_pending" value="1"> Also process the {{ held }} stored {{ 'message' if held == 1 else 'messages' }} now</label>
+  <p class="hint">Leave this off to start fresh. Old messages can describe cars that have since left the garage.</p>
+  {% endif %}
+  <div class="actions"><button type="submit">Reactivate garage</button> <a class="button quiet" href="/admin/garages/{{ garage.id }}">Keep it paused</a></div>
+  {% elif action == 'cancel' %}
+  <ul class="effects">
+    <li>The service stops for good and the mechanic's messages are no longer answered.</li>
+    <li>All of the garage's data is deleted {{ retention_days }} days from now.</li>
+    <li>To pause for a missed payment, deactivate the garage instead.</li>
+  </ul>
+  <div class="actions"><button type="submit" class="danger">Cancel garage</button> <a class="button quiet" href="/admin/garages/{{ garage.id }}">Keep the garage</a></div>
+  {% elif action == 'delete' %}
+  <ul class="effects">
+    <li>Every car, job, part, message, plan and payment of this garage is erased now.</li>
+    <li>This cannot be undone. Download the data first if you may need it.</li>
+    <li>The audit log keeps only a line saying the garage was deleted.</li>
+  </ul>
+  <label>Type the garage's name to confirm: <strong>{{ garage.name }}</strong>
+    <input type="text" name="confirm_name" autocomplete="off" required>
+  </label>
+  <div class="actions"><button type="submit" class="danger">Delete garage and data</button> <a class="button quiet" href="/admin/garages/{{ garage.id }}">Keep the garage</a></div>
+  {% endif %}
+</form>
+{% endblock %}

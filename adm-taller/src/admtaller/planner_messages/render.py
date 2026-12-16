@@ -31,6 +31,8 @@ class PlanLine:
     work: str | None = None
     promised_date: date | None = None
     finishes: bool = True
+    # The stretches actually worked, when the slot is interrupted by the lunch break.
+    pieces: tuple[tuple[datetime, datetime], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,9 @@ class PlanView:
     deferred_count: int = 0
     open_job_count: int = 0
     closed_today_reason: str | None = None  # set when today itself is not a working day
+    # Mid-day plans count on the last plan having been followed (see assumed_progress).
+    presumed_done: tuple[str, ...] = ()  # their planned time has passed, no word yet
+    assumes_progress: bool = False  # a car in the list is counted as partly done
 
 
 @dataclass(frozen=True)
@@ -120,7 +125,9 @@ def _line_note(line: PlanLine, day: date, today: date) -> str:
 def _work_lines(view: PlanView) -> list[str]:
     out: list[str] = []
     for n, line in enumerate(view.lines, start=1):
-        parts = [f"{es.clock(line.start)}–{es.clock(line.end)}", line.vehicle]
+        stretches = line.pieces if len(line.pieces) > 1 else ((line.start, line.end),)
+        when = " y ".join(f"{es.clock(a)}–{es.clock(b)}" for a, b in stretches)
+        parts = [when, line.vehicle]
         if line.work:
             parts.append(line.work)
         out.append(f"{n}. {' · '.join(parts)}{_line_note(line, view.day, view.today)}")
@@ -198,9 +205,15 @@ def render_plan(view: PlanView, max_chars: int = 1500, lead: str | None = None) 
         if view.deferred_count:
             noun = "coche queda" if view.deferred_count == 1 else "coches quedan"
             body += f"\n_{view.deferred_count} {noun} para otro día._"
+        if view.assumes_progress:
+            body += "\n_Cuento con que vas según el plan. Si no, dímelo._"
         sections.append(f"{title}\n{body}")
     else:
         sections.append(f"{title}\nNo hay ningún trabajo listo para empezar.")
+
+    if view.presumed_done:
+        names = "\n".join(f"• {name}" for name in view.presumed_done)
+        sections.append(f"*Según el plan, ya terminados*\n{names}\nSi alguno no lo está, dímelo.")
 
     estimates = [
         f"• {item.vehicle}{' · ' + item.work if item.work else ''}: ¿cuánto tiempo necesitas?"

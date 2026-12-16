@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     plan_max_chars: int = 1500
     worker_poll_seconds: float = 2.0
     grace_days_after_paid_until: int = 10
+    # Spanish VAT added to the monthly price when suggesting a payment amount.
+    iva_rate: float = 0.21
     cancelled_retention_days: int = 90
 
 

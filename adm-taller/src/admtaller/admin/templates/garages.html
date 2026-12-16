@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Garages{% endblock %}
+{% macro paid(garage, state) -%}
+  {% if state.code == 'not_set' %}<span class="muted">Not set</span>
+  {% elif garage.status == 'cancelled' %}<span>{{ garage.paid_until|date }}</span>
+  {% elif state.code == 'past_grace' %}<span class="flag overdue">{{ state.days_overdue }} days overdue</span>
+  {% elif state.code == 'grace' %}<span class="flag late">{{ state.days_overdue }} {{ 'day' if state.days_overdue == 1 else 'days' }} late</span>
+  {% elif state.code == 'due_soon' %}<span>{{ garage.paid_until|date }} <span class="muted">({{ 'today' if state.days_left == 0 else 'in ' ~ state.days_left ~ (' day' if state.days_left == 1 else ' days') }})</span></span>
+  {% else %}<span>{{ garage.paid_until|date }}</span>{% endif %}
+{%- endmacro %}
+{% block content %}
+{% if decisions %}
+<section class="decide" aria-labelledby="decide-title">
+  <h2 id="decide-title">{{ decisions|length }} {{ 'garage is' if decisions|length == 1 else 'garages are' }} past the {{ grace_days }}-day grace period</h2>
+  <p>They still have full service. Record a payment or deactivate them: nothing happens until you decide.</p>
+  <ul>
+    {% for row in decisions %}
+    <li>
+      <a href="/admin/garages/{{ row.garage.id }}">{{ row.garage.name }}</a>
+      <span>paid until {{ row.garage.paid_until|date }}, {{ states[row.garage.id].days_overdue }} days ago</span>
+      <a class="button small" href="/admin/garages/{{ row.garage.id }}#billing">Record payment</a>
+      <a class="button small danger" href="/admin/garages/{{ row.garage.id }}/deactivate">Deactivate</a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<div class="head">
+  <h1>Garages</h1>
+  <a class="button" href="/admin/garages/new">Add garage</a>
+</div>
+
+<form class="filters" method="get" action="/admin/garages"
+      hx-get="/admin/garages" hx-target="#results" hx-select="#results" hx-swap="outerHTML"
+      hx-push-url="true" hx-trigger="input changed delay:300ms from:#q, change from:input[name=status]">
+  <label class="search">Search by garage, mechanic or number
+    <input id="q" type="search" name="q" value="{{ q }}">
+  </label>
+  <fieldset class="tabs">
+    <legend class="sr">Status</legend>
+    <label><input type="radio" name="status" value="" {{ 'checked' if not status }}> All <span class="count">{{ total }}</span></label>
+    {% for key, label in STATUS_LABELS.items() %}
+    <label><input type="radio" name="status" value="{{ key }}" {{ 'checked' if status == key }}> {{ label }} <span class="count">{{ counts[key] }}</span></label>
+    {% endfor %}
+  </fieldset>
+  <noscript><button type="submit" class="small">Apply</button></noscript>
+</form>
+
+<div id="results">
+{% if rows %}
+<table class="list">
+  <thead>
+    <tr><th>Garage</th><th>Mechanic</th><th>WhatsApp</th><th>Status</th><th>Paid until</th><th>Last message</th><th class="num">Open cars</th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td data-label="Garage"><a class="name" href="/admin/garages/{{ row.garage.id }}">{{ row.garage.name }}</a></td>
+      <td data-label="Mechanic">{{ row.mechanic.name if row.mechanic else '' }}</td>
+      <td data-label="WhatsApp" class="nowrap">{{ row.mechanic.whatsapp_number|phone if row.mechanic else '' }}</td>
+      <td data-label="Status"><span class="tag {{ row.garage.status }}">{{ STATUS_LABELS[row.garage.status] }}</span></td>
+      <td data-label="Paid until">{{ paid(row.garage, states[row.garage.id]) }}</td>
+      <td data-label="Last message">{{ row.last_message_at|ago }}</td>
+      <td data-label="Open cars" class="num">{{ row.open_jobs }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% elif total %}
+<p class="empty">No garage matches that search. Clear the search or choose another status.</p>
+{% else %}
+<p class="empty">No garages yet. Add the first one and its mechanic gets the welcome message on WhatsApp.</p>
+{% endif %}
+</div>
+{% endblock %}

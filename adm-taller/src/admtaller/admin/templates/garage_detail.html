@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}{{ garage.name }}{% endblock %}
+{% block content %}
+<p class="crumb"><a href="/admin/garages">Back to garages</a></p>
+<div class="head">
+  <div>
+    <h1>{{ garage.name }} <span class="tag {{ garage.status }}">{{ STATUS_LABELS[garage.status] }}</span></h1>
+    <p class="sub">{% if mechanic %}{{ mechanic.name }}, {{ mechanic.whatsapp_number|phone }}{% else %}No mechanic on file{% endif %}</p>
+  </div>
+  <div class="actions">
+    <a class="button quiet" href="/admin/garages/{{ garage.id }}/edit">Edit details</a>
+    {% if garage.status == 'active' %}<a class="button danger" href="/admin/garages/{{ garage.id }}/deactivate">Deactivate garage</a>{% endif %}
+    {% if garage.status == 'suspended' %}<a class="button" href="/admin/garages/{{ garage.id }}/reactivate">Reactivate garage</a>{% endif %}
+  </div>
+</div>
+
+{% if garage.status == 'suspended' %}
+<p class="banner stop">Service is paused since {{ garage.suspended_at|datetime }}{% if garage.suspend_reason %}: {{ garage.suspend_reason }}{% endif %}. No plans go out and messages are stored without being processed{% if held %} ({{ held }} waiting){% endif %}.</p>
+{% elif garage.status == 'cancelled' %}
+<p class="banner stop">Cancelled on {{ garage.cancelled_at|datetime }}. All data is deleted {{ retention_days }} days after that date.</p>
+{% elif state.code == 'past_grace' %}
+<p class="banner warn">Payment is {{ state.days_overdue }} days overdue, past the {{ grace_days }}-day grace period. Record a payment below or deactivate the garage.</p>
+{% elif state.code == 'grace' %}
+<p class="banner warn">Payment is {{ state.days_overdue }} {{ 'day' if state.days_overdue == 1 else 'days' }} late. The grace period is {{ grace_days }} days.</p>
+{% endif %}
+
+<div class="columns">
+  <section aria-labelledby="setup-title">
+    <h2 id="setup-title">Setup</h2>
+    <dl class="facts">
+      <dt>Working days</dt><dd>{% for d in garage.work_days %}{{ WEEKDAYS[d][:3] }}{{ ', ' if not loop.last }}{% endfor %}</dd>
+      <dt>Hours</dt><dd>{{ '%02d:%02d'|format(garage.work_start.hour, garage.work_start.minute) }} to {{ '%02d:%02d'|format(garage.work_end.hour, garage.work_end.minute) }}{% if garage.lunch_start %}, lunch {{ '%02d:%02d'|format(garage.lunch_start.hour, garage.lunch_start.minute) }} to {{ '%02d:%02d'|format(garage.lunch_end.hour, garage.lunch_end.minute) }}{% endif %}</dd>
+      <dt>Region</dt><dd>{{ REGIONS.get(garage.region, 'No regional holidays') }}</dd>
+      <dt>Plan</dt><dd>{% if garage.auto_morning_plan %}Sent automatically at {{ '%02d:%02d'|format(garage.morning_send_time.hour, garage.morning_send_time.minute) }}{% else %}Sent when the mechanic asks{% endif %}</dd>
+      <dt>End-of-day review</dt><dd>{{ 'Sent automatically at closing time' if garage.auto_eod_check else 'Sent when the mechanic asks' }}</dd>
+      <dt>Welcome message</dt>
+      <dd>{{ garage.welcome_sent_at|datetime }}
+        {% if garage.status == 'active' %}
+        <form method="post" action="/admin/garages/{{ garage.id }}/welcome" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="link">Send again</button>
+        </form>
+        {% endif %}
+      </dd>
+      <dt>Last message from the mechanic</dt><dd>{{ mechanic.last_inbound_at|ago if mechanic else 'Never' }}</dd>
+      <dt>Customer since</dt><dd>{{ garage.created_at|day }}</dd>
+    </dl>
+  </section>
+
+  <section id="billing" aria-labelledby="billing-title">
+    <h2 id="billing-title">Billing</h2>
+    <dl class="facts">
+      <dt>Monthly price</dt><dd>{{ garage.plan_price_eur|eur }} plus {{ iva_percent }}% IVA</dd>
+      <dt>Paid until</dt><dd>{{ garage.paid_until|date }}</dd>
+    </dl>
+    <h3>Record a payment</h3>
+    {% if payment_error %}<p class="error" role="alert">{{ payment_error }}</p>{% endif %}
+    <form method="post" action="/admin/garages/{{ garage.id }}/payments" class="form compact">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="row">
+        <label>Amount received, in euros
+          <input type="text" name="amount_eur" value="{{ payment_values.amount_eur }}" inputmode="decimal" required>
+        </label>
+        <label>Paid by
+          <select name="method">
+            {% for key, label in METHOD_LABELS.items() %}<option value="{{ key }}" {{ 'selected' if payment_values.method == key }}>{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>Payment date <input type="date" name="paid_on" value="{{ payment_values.paid_on }}" required></label>
+        <label>New paid-until date <input type="date" name="new_paid_until" value="{{ payment_values.new_paid_until }}" required></label>
+      </div>
+      <label>Note, if any <input type="text" name="note" value="{{ payment_values.note }}" maxlength="300"></label>
+      <button type="submit">Record payment</button>
+    </form>
+    {% if payments %}
+    <h3>Payments</h3>
+    <table class="plain">
+      <thead><tr><th>Date</th><th class="num">Amount</th><th>Paid by</th><th>Paid until</th><th>Note</th></tr></thead>
+      <tbody>
+        {% for p in payments %}
+        <tr><td>{{ p.paid_on|date }}</td><td class="num">{{ p.amount_eur|eur }}</td><td>{{ METHOD_LABELS.get(p.method, p.method) }}</td><td>{{ p.new_paid_until|date }}</td><td>{{ p.note or '' }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </section>
+</div>
+
+<section aria-labelledby="cars-title">
+  <h2 id="cars-title">Open cars <span class="count">{{ jobs|length }}</span></h2>
+  <p class="hint">Read-only, to help you support the mechanic. Changes are made by the mechanic over WhatsApp.</p>
+  {% if jobs %}
+  <table class="plain">
+    <thead><tr><th>Car</th><th>Work</th><th>Status</th><th>Time left</th><th>Promised</th><th>Parts</th></tr></thead>
+    <tbody>
+      {% for job in jobs %}
+      <tr>
+        <td data-label="Car">{{ job.vehicle.nickname }}{% if job.vehicle.plate %} <span class="plate">{{ job.vehicle.plate }}</span>{% endif %}{% if job.priority_override %} <span class="flag late">Urgent</span>{% endif %}</td>
+        <td data-label="Work">{{ job.work_needed or job.description or '' }}</td>
+        <td data-label="Status">{{ JOB_STATUS_LABELS.get(job.status, job.status) }}</td>
+        <td data-label="Time left">{{ job.remaining_minutes|minutes }}</td>
+        <td data-label="Promised">{{ job.promised_date|date if job.promised_date else 'No date' }}</td>
+        <td data-label="Parts">{% for part in job.parts if part.status != 'cancelled' %}{{ part.description }} ({{ part.status }}{% if part.expected_date %}, expected {{ part.expected_date|date }}{% endif %}){{ '; ' if not loop.last }}{% endfor %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No open cars. They appear here once the mechanic tells the assistant about them.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="messages-title">
+  <h2 id="messages-title">Recent messages</h2>
+  <p class="hint">Newest first. Read-only.</p>
+  {% if messages %}
+  <ol class="thread">
+    {% for m in messages %}
+    <li class="{{ 'in' if m.direction == 'in' else 'out' }}">
+      <div class="meta">{{ 'Mechanic' if m.direction == 'in' else 'Assistant' }}, {{ m.created_at|datetime }}{% if m.type == 'audio' %}, voice note{% elif m.type == 'template' %}, template{% elif m.type == 'image' %}, photo{% endif %}{% if m.status in ('failed', 'send_failed', 'held') %} <span class="flag overdue">{{ {'failed': 'Not processed', 'send_failed': 'Not sent', 'held': 'Held'}[m.status] }}</span>{% endif %}</div>
+      <div class="text">{{ m.transcript or m.body or '(no text)' }}</div>
+      {% if m.error %}<div class="hint">{{ m.error }}</div>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="empty">No messages yet.</p>
+  {% endif %}
+</section>
+
+<section class="danger-zone" aria-labelledby="data-title">
+  <h2 id="data-title">Data and contract</h2>
+  <ul class="links">
+    <li><a href="/admin/garages/{{ garage.id }}/export">Download all data for this garage</a> <span class="hint">A JSON file, for a data-access request.</span></li>
+    {% if garage.status != 'cancelled' %}<li><a href="/admin/garages/{{ garage.id }}/cancel">Cancel this garage</a> <span class="hint">Ends the service. Data is deleted {{ retention_days }} days later.</span></li>{% endif %}
+    <li><a href="/admin/garages/{{ garage.id }}/delete">Delete this garage and all its data now</a> <span class="hint">For an erasure request. Cannot be undone.</span></li>
+  </ul>
+</section>
+{% endblock %}

@@ -374,3 +374,39 @@ def test_garage_suspended_after_the_message_was_queued_is_not_processed(session:
 
     assert message.status == MessageStatus.HELD
     assert extractor.contexts == [] and sent_texts(deps) == []
+
+
+def test_changed_plan_is_resent_only_when_it_is_news(session: Session):
+    garage = make_garage(session)
+    make_job(session, garage, "Golf azul", estimate_minutes=300, promised_date=NOW.date())
+    ibiza = make_job(session, garage, "Ibiza rojo", estimate_minutes=60)
+    megane = make_job(session, garage, "Megane gris", estimate_minutes=90)
+    opening = NOW - timedelta(hours=2, minutes=10)  # 07:50 in Madrid
+    extractor = FakeExtractor(
+        script=[
+            [act("close_job", ibiza.id, outcome="done")],
+            [act("update_job", megane.id, promised_date=NOW.date().isoformat())],
+            [act("create_job", nickname="Sprinter", estimate_minutes=30, priority="true")],
+        ]
+    )
+    deps = make_deps(extractor)
+
+    process_message(session, receive(session, garage, opening, text="plan"), deps, opening)
+    plan = sent_texts(deps)[0]
+    assert "Golf azul" in plan and "Ibiza rojo" in plan and "Megane gris" not in plan
+
+    # 10:00: the Ibiza is done early. The Megane now fits at the end of the day, but a car
+    # with no date filling a gap is not worth a second plan.
+    process_message(session, receive(session, garage, NOW, text="ibiza terminado"), deps, NOW)
+    assert len(sent_texts(deps)) == 2 and "Ibiza rojo: terminado" in sent_texts(deps)[1]
+
+    # The Megane is now promised for today: that is news, the plan goes out again.
+    process_message(session, receive(session, garage, NOW, text="el megane para hoy"), deps, NOW)
+    assert len(sent_texts(deps)) == 4
+    assert sent_texts(deps)[3].startswith(render.PLAN_CHANGED_LEAD)
+    assert "Megane gris" in sent_texts(deps)[3]
+
+    # 17:20: an urgent car, but the day is all but over. No new plan.
+    closing = NOW + timedelta(hours=7, minutes=20)
+    process_message(session, receive(session, garage, closing, text="una sprinter"), deps, closing)
+    assert len(sent_texts(deps)) == 5 and "Nuevo: Sprinter" in sent_texts(deps)[4]

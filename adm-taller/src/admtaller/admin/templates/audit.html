@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+<h1>Audit log</h1>
+<p class="lede">Every action taken in this dashboard, newest first. Showing the last 200.</p>
+{% if entries %}
+<table class="plain">
+  <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Garage</th><th>Details</th></tr></thead>
+  <tbody>
+    {% for e in entries %}
+    <tr>
+      <td class="nowrap">{{ e.created_at|datetime }}</td>
+      <td>{{ admins.get(e.admin_id, 'System') }}</td>
+      <td>{{ AUDIT_LABELS.get(e.action, e.action) }}</td>
+      <td>{{ e.garage_name or '' }}</td>
+      <td>{% for key, value in e.detail.items() if value is not none and value != '' %}{{ key.replace('_', ' ') }}: {{ value }}{{ ', ' if not loop.last }}{% endfor %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Nothing yet. Actions appear here as soon as you add or change a garage.</p>
+{% endif %}
+{% endblock %}

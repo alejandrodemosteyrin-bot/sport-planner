@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Health{% endblock %}
+{% block content %}
+<h1>Health</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+<section aria-labelledby="today-title">
+  <h2 id="today-title">Today</h2>
+  <dl class="figures">
+    <div><dt>Messages received</dt><dd>{{ summary.received }}</dd></div>
+    <div><dt>Processed</dt><dd>{{ summary.processed }}</dd></div>
+    <div><dt>Replies sent</dt><dd>{{ summary.replies_sent }}</dd></div>
+    <div><dt>Templates sent</dt><dd>{{ summary.templates_sent }}</dd></div>
+    <div class="{{ 'bad' if summary.failed_audio }}"><dt>Voice notes not understood</dt><dd>{{ summary.failed_audio }}</dd></div>
+    <div class="{{ 'bad' if summary.failed_ai }}"><dt>AI errors</dt><dd>{{ summary.failed_ai }}</dd></div>
+    <div class="{{ 'bad' if summary.send_failed }}"><dt>Replies not sent</dt><dd>{{ summary.send_failed }}</dd></div>
+    <div><dt>Held for paused garages</dt><dd>{{ summary.held }}</dd></div>
+    <div><dt>From unknown numbers</dt><dd>{{ summary.unknown_numbers }}</dd></div>
+  </dl>
+  <p class="{{ 'banner warn' if summary.oldest_queued_minutes and summary.oldest_queued_minutes >= 5 else 'hint' }}">
+    {% if summary.queued %}{{ summary.queued }} {{ 'message is' if summary.queued == 1 else 'messages are' }} waiting to be processed; the oldest has waited {{ summary.oldest_queued_minutes }} min.{% if summary.oldest_queued_minutes >= 5 %} Check that the worker is running.{% endif %}
+    {% else %}Nothing is waiting in the queue.{% endif %}
+    Last WhatsApp message sent: {{ summary.last_sent_at|datetime }}.
+    {% if summary.last_send_error %}Last send error ({{ summary.last_send_error.created_at|datetime }}): {{ summary.last_send_error.error }}{% endif %}
+  </p>
+</section>
+
+<section aria-labelledby="connections-title">
+  <h2 id="connections-title">Connections</h2>
+  <table class="plain">
+    <tbody>
+      {% for item in integrations %}
+      <tr><td>{{ item.name }}</td><td><span class="tag {{ 'active' if item.ready else 'cancelled' }}">{{ 'Ready' if item.ready else 'Not set up' }}</span></td><td>{{ item.detail }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="hint">"Ready" means the credentials are in place. It does not test the connection.</p>
+</section>
+
+<section aria-labelledby="failures-title">
+  <div class="head">
+    <h2 id="failures-title">Messages that could not be processed, last 7 days</h2>
+    {% if failures %}
+    <form method="post" action="/admin/health/retry">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="small">Retry the last 48 hours</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if failures %}
+  <table class="plain">
+    <thead><tr><th>When</th><th>Garage</th><th>Type</th><th>What went wrong</th></tr></thead>
+    <tbody>
+      {% for m in failures %}
+      <tr><td class="nowrap">{{ m.created_at|datetime }}</td><td><a href="/admin/garages/{{ m.garage_id }}">{{ garage_names.get(m.garage_id, 'Unknown') }}</a></td><td>{{ 'Voice note' if m.type == 'audio' else 'Text' }}</td><td>{{ m.error or '' }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No failed messages in the last 7 days.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="usage-title">
+  <h2 id="usage-title">Usage per garage, {{ month }}</h2>
+  {% if usage %}
+  <table class="plain">
+    <thead><tr><th>Garage</th><th class="num">Messages</th><th class="num">Audio minutes</th><th class="num">Templates</th><th class="num">Claude tokens in</th><th class="num">Cached</th><th class="num">Out</th><th class="num">Cost</th></tr></thead>
+    <tbody>
+      {% for row in usage %}
+      <tr><td><a href="/admin/garages/{{ row.garage_id }}">{{ row.garage_name }}</a></td><td class="num">{{ row.messages }}</td><td class="num">{{ row.audio_minutes }}</td><td class="num">{{ row.templates }}</td><td class="num">{{ '{:,}'.format(row.input_tokens) }}</td><td class="num">{{ '{:,}'.format(row.cache_read_tokens) }}</td><td class="num">{{ '{:,}'.format(row.output_tokens) }}</td><td class="num">{{ row.cost_eur|eur if priced else 'Not priced' }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No usage recorded this month.</p>
+  {% endif %}
+
+  <h3>Unit prices</h3>
+  <p class="hint">Costs are calculated only from prices you enter here, taken from each provider's current price list. Fill in all five to see a cost per garage. Hosting and free-form WhatsApp replies are not included.</p>
+  <form method="post" action="/admin/health/prices" class="form compact">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="row three">
+      {% for key, label in price_fields %}
+      <label>{{ label }}, in euros
+        <input type="text" name="{{ key }}" value="{{ prices.get(key, '') }}" inputmode="decimal">
+      </label>
+      {% endfor %}
+    </div>
+    <button type="submit" class="small">Save unit prices</button>
+  </form>
+</section>
+{% endblock %}

@@ -62,6 +62,9 @@ class Deps:
     transcriber: Transcriber | None = None
 
 
+RESEND_MIN_MINUTES = 60  # plannable time left today below which no changed plan is sent
+
+
 class _Retry(Exception):
     """A temporary failure: try the message again later."""
 
@@ -116,9 +119,11 @@ def review_text(session: Session, garage: Garage, now: datetime) -> str:
     return render.render_eod_check(view) or render.MSG_REVIEW_NOTHING
 
 
-def _plan_changed(session: Session, garage: Garage, now: datetime) -> bool:
-    """True when the plan already sent for today no longer matches the records:
-    a car has entered today's list, or the order of the cars has changed."""
+def _plan_changed(session: Session, garage: Garage, now: datetime, touched: set[int]) -> bool:
+    """True when the plan already sent for today needs sending again: the cars it listed
+    are now in a different order, or a car that matters has entered today's list. A car
+    matters if this message was about it, or it has a promised date, or it is urgent.
+    A car without a date that merely fills a gap at the end of the day is not news."""
     today = local_now(garage, now).date()
     snapshot = session.scalars(
         select(PlanSnapshot)
@@ -131,10 +136,19 @@ def _plan_changed(session: Session, garage: Garage, now: datetime) -> bool:
     view, result = build_plan_view(session, garage, now)
     if view.day != today:
         return False
+    if result.capacity_minutes < RESEND_MIN_MINUTES:
+        return False  # the day is nearly over: a new plan now is noise
     before = [int(i) for i in snapshot.payload.get("slot_job_ids", [])]
     after = [slot.job_id for slot in result.slots]
-    still_there = [i for i in before if i in set(after)]
-    return after != still_there
+    if [i for i in before if i in set(after)] != [i for i in after if i in set(before)]:
+        return True
+    entered = [i for i in after if i not in set(before)]
+    if not entered:
+        return False
+    jobs = session.scalars(select(Job).where(Job.id.in_(entered)))
+    return any(
+        job.id in touched or job.promised_date is not None or job.priority_override for job in jobs
+    )
 
 
 def _missing_estimates(session: Session, garage: Garage, job_ids: set[int]) -> list[str]:
@@ -252,7 +266,8 @@ def _replies(
         raise _GiveUp(f"extraction: {exc}", render.MSG_COULD_NOT_PROCESS) from exc
 
     usage = extraction.usage
-    message.llm_input_tokens = usage.input_tokens
+    # Cache writes are counted with the regular input tokens.
+    message.llm_input_tokens = usage.input_tokens + usage.cache_write_tokens
     message.llm_output_tokens = usage.output_tokens
     message.llm_cache_read_tokens = usage.cache_read_tokens
     message.meta = {
@@ -296,7 +311,9 @@ def _replies(
         texts += plan_texts(
             session, garage, now, settings, kind="on_demand", target_day=result.plan_day
         )
-    elif (result.changes or result.undone_count) and _plan_changed(session, garage, now):
+    elif (result.changes or result.undone_count) and _plan_changed(
+        session, garage, now, result.touched_job_ids
+    ):
         texts += plan_texts(
             session, garage, now, settings, kind="on_demand", lead=render.PLAN_CHANGED_LEAD
         )

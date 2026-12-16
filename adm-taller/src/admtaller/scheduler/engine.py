@@ -22,7 +22,10 @@ from datetime import date, datetime, timedelta
 
 from admtaller.scheduler.calendar import DayCalendar, WorkBlock, minutes_between
 
-MIN_CHUNK_MINUTES = 15
+MIN_CHUNK_MINUTES = 30  # the shortest part of a job worth putting in a day
+MIN_START_MINUTES = 60  # a job that will not finish today is not started with less than this
+MAX_OVERRUN_MINUTES = 15  # a job this close to fitting finishes today, using the buffer
+MIN_PIECE_MINUTES = 15  # a job is not started in fewer loose minutes than this before a break
 ROUND_MINUTES = 5
 
 RISK_OVERDUE = "overdue"
@@ -36,8 +39,9 @@ class Weights:
 
     Promised dates drive the order (earliest promised first, the rule that keeps the worst
     delay as small as possible). One working day closer is worth `urgency / horizon_days`
-    points (20 by default), so the bonuses below reorder cars promised for the same day,
-    and only both bonuses together outweigh a one-day difference.
+    points (20 by default). The two bonuses below add up to less than that, so they only
+    reorder cars promised for the same day: a car promised today is never pushed back by a
+    car promised tomorrow, whatever state it is in.
     """
 
     urgency: float = 100.0  # a car promised for the day being planned
@@ -45,8 +49,8 @@ class Weights:
     dated_base: float = 15.0  # any promised date outranks no promised date
     age_max: float = 10.0  # cars without a date are ordered by age, capped here
     age_cap_days: int = 30
-    in_progress_bonus: float = 15.0  # finish cars that are already stripped down
-    parts_arrived_bonus: float = 10.0
+    in_progress_bonus: float = 8.0  # finish cars that are already stripped down
+    parts_arrived_bonus: float = 5.0
     priority_bonus: float = 10_000.0  # the mechanic's manual priority overrides the score
 
 
@@ -71,7 +75,12 @@ class Slot:
     end: datetime
     minutes: int  # working minutes (a slot that crosses lunch is longer on the clock)
     finishes: bool  # False when the job continues on a later day
-    crosses_break: bool
+    # The stretches actually worked: two when the slot crosses the lunch break.
+    pieces: tuple[tuple[datetime, datetime], ...] = ()
+
+    @property
+    def crosses_break(self) -> bool:
+        return len(self.pieces) > 1
 
 
 @dataclass(frozen=True)
@@ -119,32 +128,49 @@ class _DayCursor:
 
     def __init__(self, blocks: Sequence[WorkBlock]) -> None:
         self._segments: list[tuple[datetime, datetime]] = [(b.start, b.end) for b in blocks]
-        self.untouched = True
 
     @property
     def free_minutes(self) -> int:
         return sum(minutes_between(s, e) for s, e in self._segments)
 
-    def take(self, minutes: int) -> tuple[datetime, datetime, bool]:
-        """Consume `minutes` (must be <= free_minutes). Returns start, end, crossed a break."""
+    def sliver(self, need: int) -> int:
+        """Loose minutes before a break that a job needing `need` should not start in."""
+        if len(self._segments) < 2:
+            return 0
+        first = minutes_between(*self._segments[0])
+        return first if first < MIN_PIECE_MINUTES and need > first else 0
+
+    def drop_first(self) -> None:
+        self._segments.pop(0)
+
+    def take(self, minutes: int) -> tuple[tuple[datetime, datetime], ...]:
+        """Consume `minutes` (must be <= free_minutes). Returns the stretches worked."""
         assert 0 < minutes <= self.free_minutes
-        self.untouched = False
-        start = self._segments[0][0]
-        end = start
-        segments_used = 0
+        pieces: list[tuple[datetime, datetime]] = []
         left = minutes
         while left > 0:
             seg_start, seg_end = self._segments[0]
             available = minutes_between(seg_start, seg_end)
             used = min(available, left)
             end = seg_start + timedelta(minutes=used)
+            pieces.append((seg_start, end))
             left -= used
-            segments_used += 1
             if used == available:
                 self._segments.pop(0)
             else:
                 self._segments[0] = (end, seg_end)
-        return start, end, segments_used > 1
+        return tuple(pieces)
+
+
+def _overrun_allowance(calendar: DayCalendar, blocks: Sequence[WorkBlock]) -> int:
+    """Minutes a last job may run past the planned part of the day, into the buffer."""
+    if not blocks:
+        return 0
+    planned_end = blocks[-1].end
+    for block in calendar.blocks:
+        if block.start <= planned_end <= block.end:
+            return min(MAX_OVERRUN_MINUTES, minutes_between(planned_end, block.end))
+    return 0
 
 
 def _working_days_until(calendars: Sequence[DayCalendar], caps: Sequence[int], due: date) -> int:
@@ -224,44 +250,91 @@ def build_plan(
 
     today_slots: list[Slot] = []
     finish_dates: dict[int, date] = {}
-    running: int | None = None  # a job that spilled over and continues first next day
+    started: set[int] = set()  # jobs left half done on an earlier simulated day
+
+    def day_key(job: JobInput) -> tuple[float, date, date, int]:
+        # A job left half done counts as in progress: it goes ahead of other cars promised
+        # for the same day, but never ahead of a car promised earlier.
+        carry = weights.in_progress_bonus if job.job_id in started and not job.in_progress else 0
+        return (
+            -(scores[job.job_id] + carry),
+            job.promised_date or date.max,
+            job.created_on,
+            job.job_id,
+        )
+
+    def place(job: JobInput, cal: DayCalendar, cursor: _DayCursor, overrun_allowed: int) -> None:
+        """Give `job` time on this day if the rules allow it."""
+        need = remaining[job.job_id]
+        sliver = cursor.sliver(need)
+        free = cursor.free_minutes - sliver
+        if free <= 0:
+            return
+        overrun = 0
+        if need <= free:
+            take = need
+        elif need - free <= overrun_allowed:
+            take, overrun = free, need - free  # finishes today, a little into the buffer
+        else:
+            # A job may run over into another day if it is marked splittable, is already
+            # under way, or is simply longer than any full day.
+            under_way = job.in_progress or job.job_id in started
+            may_spill = job.splittable or under_way or need > full_day
+            smallest = MIN_CHUNK_MINUTES if under_way else MIN_START_MINUTES
+            if not may_spill or free < smallest:
+                return  # does not fit today: a smaller job fills the gap
+            take = free
+        if sliver:
+            cursor.drop_first()
+        pieces = list(cursor.take(take))
+        if overrun:
+            pieces[-1] = (pieces[-1][0], pieces[-1][1] + timedelta(minutes=overrun))
+        remaining[job.job_id] -= take + overrun
+        finished = remaining[job.job_id] == 0
+        if finished:
+            finish_dates[job.job_id] = cal.day
+            started.discard(job.job_id)
+        else:
+            started.add(job.job_id)
+        if cal.day == today:
+            today_slots.append(
+                Slot(
+                    job.job_id, pieces[0][0], pieces[-1][1], take + overrun, finished, tuple(pieces)
+                )
+            )
 
     for cal, blocks in zip(calendars, day_blocks, strict=True):
         if not blocks:
             continue
         cursor = _DayCursor(blocks)
-        candidates = [
-            j for j in simulated if remaining[j.job_id] > 0 and available_from[j.job_id] <= cal.day
-        ]
-        if running is not None:
-            candidates.sort(key=lambda j: j.job_id != running)  # stable: running job first
+        overrun_allowed = _overrun_allowance(cal, blocks)
+        candidates = sorted(
+            (
+                j
+                for j in simulated
+                if remaining[j.job_id] > 0 and available_from[j.job_id] <= cal.day
+            ),
+            key=day_key,
+        )
+        # A car due by today that cannot be finished today is late whatever happens. It
+        # waits until the other cars due by today that do fit have had their turn, so one
+        # late car does not make a second one late.
+        late_anyway: list[JobInput] = []
         for job in candidates:
-            free = cursor.free_minutes
-            if free <= 0:
+            due_now = job.promised_date is not None and job.promised_date <= cal.day
+            if late_anyway and not due_now:
+                for late in late_anyway:
+                    place(late, cal, cursor, overrun_allowed)
+                late_anyway = []
+            if cursor.free_minutes <= 0:
                 break
-            need = remaining[job.job_id]
-            if need <= free:
-                take = need
-            else:
-                # A job may run over into another day if it is marked splittable, is
-                # already under way, or is simply longer than any full day.
-                may_spill = (
-                    job.splittable or job.in_progress or job.job_id == running or need > full_day
-                )
-                if not may_spill or free < MIN_CHUNK_MINUTES:
-                    continue  # does not fit today: a smaller job fills the gap
-                take = free
-            start, end, crossed = cursor.take(take)
-            remaining[job.job_id] -= take
-            finished = remaining[job.job_id] == 0
-            if finished:
-                finish_dates[job.job_id] = cal.day
-                if running == job.job_id:
-                    running = None
-            else:
-                running = job.job_id
-            if cal.day == today:
-                today_slots.append(Slot(job.job_id, start, end, take, finished, crossed))
+            will_not_finish = remaining[job.job_id] > cursor.free_minutes + overrun_allowed
+            if due_now and not job.priority and will_not_finish:
+                late_anyway.append(job)
+                continue
+            place(job, cal, cursor, overrun_allowed)
+        for late in late_anyway:
+            place(late, cal, cursor, overrun_allowed)
 
     placed_today = {slot.job_id for slot in today_slots}
     blocked = tuple(j.job_id for j in sorted((j for j in jobs if j.blocked), key=order_key))

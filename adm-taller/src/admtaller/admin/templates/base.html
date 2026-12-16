@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>
+<title>{% block title %}Dashboard{% endblock %} | ADM Taller</title>
+<link rel="stylesheet" href="/admin/static/admin.css">
+<script src="/admin/static/htmx.min.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/admin/garages">ADM Taller</a>
+  {% if admin %}
+  <nav aria-label="Main">
+    <a href="/admin/garages" {% if path.startswith('/admin/garages') %}aria-current="page"{% endif %}>Garages</a>
+    <a href="/admin/health" {% if path.startswith('/admin/health') %}aria-current="page"{% endif %}>Health</a>
+    <a href="/admin/audit" {% if path.startswith('/admin/audit') %}aria-current="page"{% endif %}>Audit log</a>
+  </nav>
+  <form method="post" action="/admin/logout" class="signout">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <span class="who">{{ admin.email }}</span>
+    <button type="submit" class="quiet">Sign out</button>
+  </form>
+  {% endif %}
+</header>
+<main id="main" class="{% block main_class %}{% endblock %}">
+  {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

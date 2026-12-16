@@ -278,3 +278,87 @@ def test_closed_first_day_has_no_capacity():
     plan = build_plan([JobInput(1, 60)], cals(first=saturday))
     assert plan.slots == () and plan.capacity_minutes == 0
     assert plan.finish_dates[1] == date(2027, 2, 15)
+
+
+# --- rules found by replaying a whole week (see docs/simulated-week.md) --------------------
+
+TUESDAY = date(2027, 2, 9)
+
+
+def test_car_promised_today_is_never_pushed_back_by_one_promised_tomorrow():
+    jobs = [
+        JobInput(1, 150, promised_date=MONDAY),
+        # Promised tomorrow, already stripped down, its parts just in: still second.
+        JobInput(2, 240, promised_date=TUESDAY, in_progress=True, parts_just_arrived=True),
+    ]
+    plan = build_plan(jobs, cals())
+    assert [s.job_id for s in plan.slots] == [1, 2]
+    assert plan.scores[1] > plan.scores[2]
+    weights = Weights()
+    assert weights.in_progress_bonus + weights.parts_arrived_bonus < (
+        weights.urgency / weights.horizon_days
+    )
+
+
+def test_half_done_job_does_not_jump_ahead_of_an_earlier_promise_the_next_day():
+    jobs = [
+        JobInput(1, 300, promised_date=MONDAY),
+        JobInput(2, 600, promised_date=date(2027, 2, 11)),  # longer than a day: starts today
+        JobInput(3, 150, promised_date=TUESDAY),  # does not fit in what is left of Monday
+    ]
+    plan = build_plan(jobs, cals())
+    assert [(s.job_id, s.finishes) for s in plan.slots] == [(1, True), (2, False)]
+    assert plan.finish_dates[3] == TUESDAY  # goes first on Tuesday, before the big job
+    assert plan.at_risk == ()
+
+
+def test_big_job_is_not_started_in_the_last_minutes_of_the_day():
+    plan = build_plan([JobInput(1, 360, promised_date=MONDAY), JobInput(2, 600)], cals())
+    assert [s.job_id for s in plan.slots] == [1]  # 45 minutes left: not worth starting
+
+    under_way = [JobInput(1, 360, promised_date=MONDAY), JobInput(2, 600, in_progress=True)]
+    plan = build_plan(under_way, cals())
+    assert [(s.job_id, s.minutes) for s in plan.slots] == [(1, 360), (2, 45)]
+
+
+def test_job_a_few_minutes_too_long_finishes_today_using_the_buffer():
+    plan = build_plan([JobInput(1, 300, promised_date=MONDAY), JobInput(2, 115)], cals())
+    last = plan.slots[-1]
+    assert (last.job_id, last.minutes, last.finishes) == (2, 115, True)
+    assert hhmm(last.end) == "16:55"  # planned time ends 16:45; ten minutes of the buffer
+    assert plan.finish_dates[2] == MONDAY
+
+    plan = build_plan([JobInput(1, 300, promised_date=MONDAY), JobInput(2, 125)], cals())
+    assert [s.job_id for s in plan.slots] == [1]  # twenty minutes over: another day
+
+
+def test_car_that_will_be_late_anyway_lets_the_ones_that_fit_go_first():
+    jobs = [
+        JobInput(1, 500, promised_date=MONDAY, parts_just_arrived=True),  # cannot be done today
+        JobInput(2, 150, promised_date=MONDAY),
+        JobInput(3, 90, promised_date=MONDAY),
+    ]
+    plan = build_plan(jobs, cals())
+    assert [(s.job_id, s.finishes) for s in plan.slots] == [(2, True), (3, True), (1, False)]
+    assert [r.job_id for r in plan.at_risk] == [1]
+
+    urgent = [JobInput(1, 500, promised_date=MONDAY, priority=True), JobInput(2, 150, MONDAY)]
+    assert build_plan(urgent, cals()).slots[0].job_id == 1  # the mechanic's word comes first
+
+
+def test_job_does_not_start_in_loose_minutes_before_lunch():
+    ten_to_one = datetime(2027, 2, 8, 12, 50, tzinfo=MADRID)
+    plan = build_plan([JobInput(1, 120)], cals(now=ten_to_one))
+    assert [(hhmm(a), hhmm(b)) for a, b in plan.slots[0].pieces] == [("15:00", "17:00")]
+
+    plan = build_plan([JobInput(1, 10)], cals(now=ten_to_one))
+    assert hhmm(plan.slots[0].start) == "12:50"  # a job that fits there still uses it
+
+
+def test_slot_across_lunch_keeps_both_stretches():
+    plan = build_plan([JobInput(1, 150), JobInput(2, 180)], cals())
+    second = plan.slots[1]
+    assert [(hhmm(a), hhmm(b)) for a, b in second.pieces] == [
+        ("10:30", "13:00"),
+        ("15:00", "15:30"),
+    ]

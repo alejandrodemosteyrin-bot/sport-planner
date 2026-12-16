@@ -41,7 +41,7 @@ admtaller = "admtaller.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-admtaller = ["admin/templates/*.html", "admin/static/*"]
+admtaller = ["admin/templates/*.html", "admin/static/*", "admin/static/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

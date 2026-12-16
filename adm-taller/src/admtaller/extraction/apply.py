@@ -88,15 +88,29 @@ def _from_json(field_name: str, value: Any) -> Any:
 class _Recorder:
     """Writes `job_events` rows for one inbound message (one undo batch)."""
 
-    def __init__(self, session: Session, garage_id: int, message_id: int | None, source: str):
+    def __init__(
+        self,
+        session: Session,
+        garage_id: int,
+        message_id: int | None,
+        source: str,
+        now: datetime,
+    ):
         self.session = session
         self.garage_id = garage_id
         self.message_id = message_id
         self.source = source
+        self.now = now
 
     def _add(self, **kw: Any) -> None:
         self.session.add(
-            JobEvent(garage_id=self.garage_id, message_id=self.message_id, source=self.source, **kw)
+            JobEvent(
+                garage_id=self.garage_id,
+                message_id=self.message_id,
+                source=self.source,
+                created_at=self.now,
+                **kw,
+            )
         )
 
     def created(self, entity_type: str, entity_id: int, job_id: int | None, snapshot: Any) -> None:
@@ -305,7 +319,7 @@ def apply_actions(
     source: str = EventSource.AI,
 ) -> ApplyResult:
     result = ApplyResult()
-    rec = _Recorder(session, garage.id, message_id, source)
+    rec = _Recorder(session, garage.id, message_id, source, now)
     clarifications: list[Clarification] = []
     last_created: Job | None = None
     explicit_status: set[int] = set()

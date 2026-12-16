@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit ' ~ garage.name if garage else 'Add garage' }}{% endblock %}
+{% block main_class %}medium{% endblock %}
+{% macro err(name) %}{% if errors.get(name) %}<span class="field-error" id="{{ name }}-error">{{ errors[name] }}</span>{% endif %}{% endmacro %}
+{% block content %}
+<p class="crumb"><a href="{{ '/admin/garages/' ~ garage.id if garage else '/admin/garages' }}">{{ 'Back to ' ~ garage.name if garage else 'Back to garages' }}</a></p>
+<h1>{{ 'Edit ' ~ garage.name if garage else 'Add garage' }}</h1>
+{% if errors %}<p class="error" role="alert">Some details need fixing before this can be saved.</p>{% endif %}
+<form method="post" class="form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <fieldset>
+    <legend>Garage and mechanic</legend>
+    <label>Garage name
+      <input type="text" name="name" value="{{ values.name }}" required maxlength="200">{{ err('name') }}
+    </label>
+    <label>Mechanic's name
+      <input type="text" name="mechanic_name" value="{{ values.mechanic_name }}" required maxlength="200">
+      <span class="hint">Used to greet them, so enter it the way they are called.</span>{{ err('mechanic_name') }}
+    </label>
+    <label>Mechanic's WhatsApp number
+      <input type="tel" name="whatsapp_number" value="{{ values.whatsapp_number }}" required placeholder="+34 612 345 678">
+      <span class="hint">This number is how the assistant recognizes the garage.</span>{{ err('whatsapp_number') }}
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Calendar</legend>
+    <div class="row">
+      <label>Region
+        <select name="region">
+          <option value="">No regional holidays</option>
+          {% for code, label in REGIONS.items() %}<option value="{{ code }}" {{ 'selected' if values.region == code }}>{{ label }}</option>{% endfor %}
+        </select>
+        <span class="hint">National and regional holidays are skipped. The mechanic tells the assistant about town holidays.</span>{{ err('region') }}
+      </label>
+      <label>Time zone
+        <input type="text" name="timezone" value="{{ values.timezone }}">{{ err('timezone') }}
+      </label>
+    </div>
+    <div class="group" role="group" aria-labelledby="days-label">
+      <span id="days-label" class="label">Working days</span>
+      <div class="checks">
+        {% for day in WEEKDAYS %}
+        <label class="check"><input type="checkbox" name="work_days" value="{{ loop.index0 }}" {{ 'checked' if loop.index0|string in values.work_days }}> {{ day }}</label>
+        {% endfor %}
+      </div>
+      {{ err('work_days') }}
+    </div>
+    <div class="row four">
+      <label>Opens <input type="time" name="work_start" value="{{ values.work_start }}" required></label>
+      <label>Closes <input type="time" name="work_end" value="{{ values.work_end }}" required></label>
+      <label>Lunch from <input type="time" name="lunch_start" value="{{ values.lunch_start }}"></label>
+      <label>Lunch until <input type="time" name="lunch_end" value="{{ values.lunch_end }}"></label>
+    </div>
+    {{ err('work_start') }}{{ err('lunch_start') }}
+    <label class="short">Unplanned time each day (percent)
+      <input type="number" name="buffer_pct" value="{{ values.buffer_pct }}" min="0" max="50" step="1">
+      <span class="hint">Kept free in the plan because estimates run over. 15 is a good start.</span>{{ err('buffer_pct') }}
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Plan and review</legend>
+    <p class="hint">The mechanic gets the day's plan and the end-of-day review by asking for them on WhatsApp. You can also have them sent automatically.</p>
+    <label class="check"><input type="checkbox" name="auto_morning_plan" value="1" {{ 'checked' if values.auto_morning_plan }}> Send the plan automatically every working morning</label>
+    <label class="short">Send time
+      <input type="time" name="morning_send_time" value="{{ values.morning_send_time }}">{{ err('morning_send_time') }}
+    </label>
+    <label class="check"><input type="checkbox" name="auto_eod_check" value="1" {{ 'checked' if values.auto_eod_check }}> Send the end-of-day review automatically at closing time</label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Billing</legend>
+    <div class="row">
+      <label>Monthly price in euros, before IVA
+        <input type="text" name="plan_price_eur" value="{{ values.plan_price_eur }}" inputmode="decimal">{{ err('plan_price_eur') }}
+      </label>
+      <label>Paid until
+        <input type="date" name="paid_until" value="{{ values.paid_until }}">
+        <span class="hint">Leave empty until the first payment. Recording a payment updates it.</span>{{ err('paid_until') }}
+      </label>
+    </div>
+  </fieldset>
+
+  <div class="actions">
+    <button type="submit">{{ 'Save changes' if garage else 'Add garage and send welcome message' }}</button>
+    <a class="button quiet" href="{{ '/admin/garages/' ~ garage.id if garage else '/admin/garages' }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

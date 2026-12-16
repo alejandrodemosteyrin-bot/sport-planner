@@ -41,6 +41,7 @@ from admtaller.scheduler.calendar import (
 )
 from admtaller.scheduler.engine import (
     MIN_CHUNK_MINUTES,
+    ROUND_MINUTES,
     JobInput,
     PlanResult,
     Weights,
@@ -52,6 +53,8 @@ HORIZON_DAYS = 45
 WEIGHTS_SETTING_KEY = "scheduler_weights"
 PARTS_ARRIVED_WINDOW = timedelta(hours=48)
 WORK_TEXT_MAX = 70
+# Changes that say how the work on a car is going (as opposed to its date or its parts).
+PROGRESS_FIELDS = ("time_spent_minutes", "status", "estimate_minutes")
 
 
 def garage_hours(garage: Garage) -> GarageHours:
@@ -111,7 +114,59 @@ def _closed_reason_es(calendar: DayCalendar) -> str:
     return "no es día de trabajo"
 
 
-def job_input(job: Job, garage: Garage, now: datetime) -> JobInput:
+def assumed_progress(session: Session, garage: Garage, now: datetime) -> dict[int, int]:
+    """Minutes each car is taken to have had since the last plan sent today.
+
+    Mechanics report at the end of a job, not during it. So when the plan is worked out
+    again in the middle of the day, the cars of the last plan are counted as worked on for
+    the time that plan gave them up to now. Without this, a car that is simply not
+    reported yet looks untouched and raises a false alarm. A car the mechanic has said
+    anything about since that plan is left to the records. Nothing is written back: this
+    is a planning assumption, and the plan message says so.
+    """
+    today = local_now(garage, now).date()
+    snapshot = session.scalars(
+        select(PlanSnapshot)
+        .where(PlanSnapshot.garage_id == garage.id, PlanSnapshot.plan_date == today)
+        .order_by(PlanSnapshot.id.desc())
+        .limit(1)
+    ).first()
+    if snapshot is None or snapshot.created_at > now:
+        return {}
+    reported = set(
+        session.scalars(
+            select(JobEvent.job_id).where(
+                JobEvent.garage_id == garage.id,
+                JobEvent.created_at > snapshot.created_at,
+                JobEvent.job_id.is_not(None),
+                JobEvent.entity_type == "job",
+                JobEvent.field.in_(PROGRESS_FIELDS),
+                JobEvent.undone.is_(False),
+            )
+        )
+    )
+    # What earlier plans of the day had already counted carries over.
+    credit: dict[int, int] = {
+        int(job_id): int(minutes)
+        for job_id, minutes in snapshot.payload.get("credit", {}).items()
+        if int(job_id) not in reported
+    }
+    for slot in snapshot.payload.get("slots", []):
+        job_id = int(slot["job_id"])
+        if job_id in reported:
+            continue
+        worked = 0
+        for start_text, end_text in slot["pieces"]:
+            start = max(datetime.fromisoformat(start_text), snapshot.created_at)
+            end = min(datetime.fromisoformat(end_text), now)
+            if end > start:
+                worked += int((end - start).total_seconds() // 60)
+        if worked > 0:
+            credit[job_id] = credit.get(job_id, 0) + worked
+    return credit
+
+
+def job_input(job: Job, garage: Garage, now: datetime, credit: int = 0) -> JobInput:
     blocking = [p for p in job.parts if p.status in BLOCKING_PART_STATUSES]
     blocked = job.status == JobStatus.WAITING_PARTS
     expected: date | None = None
@@ -123,11 +178,15 @@ def job_input(job: Job, garage: Garage, now: datetime) -> JobInput:
         and now - p.arrived_at <= PARTS_ARRIVED_WINDOW
         for p in job.parts
     )
+    remaining = job.remaining_minutes
+    if remaining is not None and credit:
+        remaining = max(remaining - credit, 0)
+        remaining += -remaining % ROUND_MINUTES  # keep the clock times on round minutes
     return JobInput(
         job_id=job.id,
-        remaining_minutes=job.remaining_minutes,
+        remaining_minutes=remaining,
         promised_date=job.promised_date,
-        in_progress=job.started,
+        in_progress=job.started or credit > 0,
         blocked=blocked,
         parts_expected=expected,
         parts_just_arrived=just_arrived,
@@ -176,7 +235,23 @@ def build_plan_view(
         hours, plan_day, HORIZON_DAYS, closures, now=now if plan_day == today else None
     )
     jobs = open_jobs(session, garage.id)
-    inputs = [job_input(job, garage, now) for job in jobs]
+    credit = assumed_progress(session, garage, now) if plan_day == today else {}
+    # Cars whose whole planned time has already gone by: taken as finished until the
+    # mechanic says otherwise. They get no new time block and raise no alarm.
+    presumed_done = [
+        job
+        for job in jobs
+        if credit.get(job.id)
+        and job.remaining_minutes is not None
+        and credit[job.id] >= job.remaining_minutes
+        and job.status != JobStatus.WAITING_PARTS
+    ]
+    presumed_ids = {job.id for job in presumed_done}
+    inputs = [
+        job_input(job, garage, now, credit.get(job.id, 0))
+        for job in jobs
+        if job.id not in presumed_ids
+    ]
     result = build_plan(inputs, calendars, garage.buffer_pct, load_weights(session))
     by_id = {job.id: job for job in jobs}
 
@@ -188,6 +263,7 @@ def build_plan_view(
             work=_work_text(by_id[slot.job_id]),
             promised_date=by_id[slot.job_id].promised_date,
             finishes=slot.finishes,
+            pieces=slot.pieces,
         )
         for slot in result.slots
     )
@@ -244,6 +320,10 @@ def build_plan_view(
         deferred_count=len(result.deferred),
         open_job_count=len(jobs),
         closed_today_reason=closed_today_reason,
+        presumed_done=tuple(vehicle_label(job.vehicle) for job in presumed_done),
+        assumes_progress=any(
+            credit.get(slot.job_id) for slot in result.slots if slot.job_id not in presumed_ids
+        ),
     )
     return view, result
 
@@ -251,12 +331,23 @@ def build_plan_view(
 def record_plan(
     session: Session, garage: Garage, result: PlanResult, kind: str, now: datetime
 ) -> PlanSnapshot:
+    credit: dict[int, int] = {}
+    if result.day == local_now(garage, now).date():
+        credit = assumed_progress(session, garage, now)
     snapshot = PlanSnapshot(
         garage_id=garage.id,
         plan_date=result.day,
         kind=kind,
         payload={
             "slot_job_ids": [s.job_id for s in result.slots],
+            "slots": [
+                {
+                    "job_id": s.job_id,
+                    "pieces": [[a.isoformat(), b.isoformat()] for a, b in s.pieces],
+                }
+                for s in result.slots
+            ],
+            "credit": {str(job_id): minutes for job_id, minutes in credit.items()},
             "blocked": list(result.blocked),
             "at_risk": [r.job_id for r in result.at_risk],
             "planned_minutes": result.planned_minutes,
@@ -275,20 +366,30 @@ def build_eod_view(session: Session, garage: Garage, now: datetime) -> EodView:
     today = now_local.date()
     day_start = datetime.combine(today, datetime.min.time(), tzinfo=hours.tz)
 
+    # The plan in force is the last one sent today. Cars an earlier plan of the day had
+    # already counted as worked on come first: they are the ones most likely finished.
     snapshot = session.scalars(
         select(PlanSnapshot)
         .where(PlanSnapshot.garage_id == garage.id, PlanSnapshot.plan_date == today)
-        .order_by(PlanSnapshot.kind != "morning", PlanSnapshot.id)
+        .order_by(PlanSnapshot.id.desc())
         .limit(1)
     ).first()
-    planned_ids: list[int] = list(snapshot.payload.get("slot_job_ids", [])) if snapshot else []
+    planned_ids: list[int] = []
+    if snapshot is not None:
+        earlier = [int(job_id) for job_id in snapshot.payload.get("credit", {})]
+        current = [int(job_id) for job_id in snapshot.payload.get("slot_job_ids", [])]
+        planned_ids = list(dict.fromkeys(earlier + current))
 
+    # "News" about a car is a word on its progress after the plan in force was sent.
+    since = snapshot.created_at if snapshot is not None else day_start
     touched = set(
         session.scalars(
             select(JobEvent.job_id).where(
                 JobEvent.garage_id == garage.id,
-                JobEvent.created_at >= day_start,
+                JobEvent.created_at > since,
                 JobEvent.job_id.is_not(None),
+                JobEvent.entity_type == "job",
+                JobEvent.field.in_(PROGRESS_FIELDS),
                 JobEvent.undone.is_(False),
             )
         )

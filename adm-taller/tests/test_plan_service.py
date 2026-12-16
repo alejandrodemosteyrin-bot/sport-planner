@@ -232,3 +232,102 @@ def test_end_of_day_check_is_skipped_when_nothing_to_ask(session: Session):
     )
     closing = datetime(2027, 2, 8, 17, 0, tzinfo=UTC)
     assert render_eod_check(build_eod_view(session, garage, closing)) is None
+
+
+# --- plans worked out again in the middle of the day ---------------------------------------
+
+
+def _at(hour: int, minute: int = 0) -> datetime:
+    """A Madrid clock time on the test Monday (UTC+1 in February)."""
+    return datetime(2027, 2, 8, hour - 1, minute, tzinfo=UTC)
+
+
+def _progress(session: Session, garage_id: int, job_id: int, field: str, when: datetime) -> None:
+    session.add(
+        JobEvent(
+            garage_id=garage_id,
+            job_id=job_id,
+            entity_type="job",
+            entity_id=job_id,
+            action="update",
+            field=field,
+            created_at=when,
+        )
+    )
+    session.flush()
+
+
+def test_slot_across_lunch_shows_both_stretches(session: Session):
+    garage = make_garage(session)
+    make_job(session, garage, "Golf azul", estimate_minutes=150, promised_date=TODAY)
+    make_job(session, garage, "Seat León", estimate_minutes=180)
+    view, _ = build_plan_view(session, garage, EARLY)
+    text = render_plan(view)[0]
+    assert "2. 10:30–13:00 y 15:00–15:30 · Seat León" in text
+
+
+def test_midday_plan_counts_on_the_last_plan_being_followed(session: Session):
+    garage = make_garage(session)
+    golf = make_job(session, garage, "Golf azul", estimate_minutes=120, promised_date=TODAY)
+    leon = make_job(
+        session, garage, "Seat León", estimate_minutes=180, promised_date=date(2027, 2, 9)
+    )
+    make_job(session, garage, "Clio blanco", estimate_minutes=60)
+    _, result = build_plan_view(session, garage, EARLY)
+    record_plan(session, garage, result, "morning", EARLY)
+    session.flush()
+    assert [s.job_id for s in result.slots][:2] == [golf.id, leon.id]  # 8:00-10:00, 10:00-13:00
+
+    # 11:00, not a word from the mechanic: the Golf is taken as done, the León as one
+    # hour in. Nothing is flagged, and the records are not touched.
+    view, result = build_plan_view(session, garage, _at(11))
+    text = render_plan(view)[0]
+    assert view.presumed_done == ("Golf azul",) and view.assumes_progress
+    assert "1. 11:00–13:00 · Seat León" in text
+    assert "*Según el plan, ya terminados*\n• Golf azul\nSi alguno no lo está, dímelo." in text
+    assert "_Cuento con que vas según el plan. Si no, dímelo._" in text
+    assert view.at_risk == () and "*En riesgo*" not in text
+    assert golf.time_spent_minutes == 0 and leon.time_spent_minutes == 0
+
+    # That plan is sent. An hour later the earlier assumptions still hold.
+    record_plan(session, garage, result, "on_demand", _at(11))
+    session.flush()
+    later, _ = build_plan_view(session, garage, _at(12))
+    assert later.presumed_done == ("Golf azul",)
+    assert "1. 12:00–13:00 · Seat León" in render_plan(later)[0]
+
+    # Once the mechanic says how a car is going, the records decide, not the assumption.
+    _progress(session, garage.id, leon.id, "time_spent_minutes", _at(12, 5))
+    told, _ = build_plan_view(session, garage, _at(12, 10))
+    assert "12:10–13:00 y 15:00–17:10 · Seat León" in render_plan(told)[0]
+
+    # A new day starts from the records alone.
+    tomorrow, _ = build_plan_view(session, garage, datetime(2027, 2, 9, 6, 30, tzinfo=UTC))
+    assert tomorrow.presumed_done == () and not tomorrow.assumes_progress
+    assert "Golf azul" in render_plan(tomorrow)[0]
+
+
+def test_end_of_day_check_asks_about_the_plan_in_force(session: Session):
+    garage = make_garage(session)
+    golf = make_job(session, garage, "Golf azul", estimate_minutes=120, promised_date=TODAY)
+    leon = make_job(session, garage, "Seat León", estimate_minutes=120, plate="1234 BCD")
+    clio = make_job(session, garage, "Clio blanco", estimate_minutes=120, plate="5678 FGH")
+    golf.vehicle.plate = "9012 JKL"
+    _, result = build_plan_view(session, garage, EARLY)
+    record_plan(session, garage, result, "morning", EARLY)
+    session.flush()
+    # Mid-morning the mechanic reports on the Golf, and a new plan goes out at 12:00.
+    _progress(session, garage.id, golf.id, "time_spent_minutes", _at(10))
+    _, result = build_plan_view(session, garage, _at(12))
+    record_plan(session, garage, result, "on_demand", _at(12))
+    # After it, only a date change on the León: that is not news about the work.
+    _progress(session, garage.id, leon.id, "promised_date", _at(16))
+
+    text = render_eod_check(build_eod_view(session, garage, _at(18, 5)))
+    assert text is not None
+    asked = text.split("*¿Cómo quedaron?*\n")[1].split("\n\n")[0].splitlines()
+    # The León's planned time has gone by without a word, so it is asked about first. The
+    # Golf's report came before the plan in force: he has not said how it ended. The Clio
+    # no longer fitted in that plan, so there is nothing to ask about it.
+    assert asked == ["• Seat León", "• Golf azul"]
+    assert clio.id not in result.finish_dates or "Clio blanco" not in "".join(asked)
